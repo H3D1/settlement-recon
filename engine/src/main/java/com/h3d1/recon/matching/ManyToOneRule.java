@@ -28,8 +28,8 @@ public class ManyToOneRule implements MatchRule {
                     .filter(t -> line.settlementId().equals(t.settlementId())).toList();
             if (settlement.size() > 1) {
                 long gross = settlement.stream().mapToLong(InternalTxn::amount).sum();
-                long fees = gross - settlement.stream().mapToLong(t -> ExactRule.net(t.amount())).sum();
-                long net = gross - fees;
+                long fees = Math.round(Math.abs(gross) * 0.008) + 10;
+                long net = gross < 0 ? gross + fees : gross - fees;
                 if (Math.abs(net - line.amount()) <= 1)
                     return List.of(candidate(settlement, gross, fees, line.amount()));
             }
@@ -65,17 +65,67 @@ public class ManyToOneRule implements MatchRule {
 
     private List<List<InternalTxn>> boundedSubsets(List<InternalTxn> pool, long target) {
         List<List<InternalTxn>> valid = new ArrayList<>();
-        for (int mask = 1; mask < (1 << pool.size()) && valid.size() < 2; mask++) {
-            if (Integer.bitCount(mask) < 2) continue;
-            List<InternalTxn> subset = new ArrayList<>();
-            long net = 0;
-            for (int i = 0; i < pool.size(); i++) if ((mask & (1 << i)) != 0) {
-                subset.add(pool.get(i));
-                net += ExactRule.net(pool.get(i).amount());
+        int split = pool.size() / 2;
+        List<InternalTxn> left = pool.subList(0, split);
+        List<InternalTxn> right = pool.subList(split, pool.size());
+        java.util.Map<Long, List<List<InternalTxn>>> leftSums =
+                enumerateSubsets(left);
+        java.util.Map<Long, List<List<InternalTxn>>> rightSums =
+                enumerateSubsets(right);
+
+        for (java.util.Map.Entry<Long, List<List<InternalTxn>>> leftEntry :
+                leftSums.entrySet()) {
+            long leftSum = leftEntry.getKey();
+            for (long rightSum = target - 1 - leftSum;
+                 rightSum <= target + 1 - leftSum;
+                 rightSum++) {
+                for (List<InternalTxn> rightSubset :
+                        rightSums.getOrDefault(rightSum, List.of())) {
+                    for (List<InternalTxn> leftSubset : leftEntry.getValue()) {
+                        if (leftSubset.size() + rightSubset.size() < 2) continue;
+                        List<InternalTxn> combined = new ArrayList<>(leftSubset);
+                        combined.addAll(rightSubset);
+                        if (!containsValid(valid, combined)) valid.add(combined);
+                        if (valid.size() == 2) return valid;
+                    }
+                }
             }
-            if (Math.abs(net - target) <= 1) valid.add(subset);
         }
         return valid;
+    }
+
+    private java.util.Map<Long, List<List<InternalTxn>>> enumerateSubsets(
+            List<InternalTxn> transactions) {
+        java.util.Map<Long, List<List<InternalTxn>>> sums = new java.util.HashMap<>();
+        for (int mask = 1; mask < (1 << transactions.size()); mask++) {
+            List<InternalTxn> subset = new ArrayList<>();
+            long net = 0;
+            for (int i = 0; i < transactions.size(); i++) {
+                if ((mask & (1 << i)) != 0) {
+                    InternalTxn txn = transactions.get(i);
+                    subset.add(txn);
+                    net += ExactRule.net(txn.amount());
+                }
+            }
+            List<List<InternalTxn>> existing =
+                    sums.computeIfAbsent(net, key -> new ArrayList<>());
+            if (existing.size() < 2) existing.add(subset);
+        }
+        return sums;
+    }
+
+    private boolean containsValid(List<List<InternalTxn>> valid,
+                                  List<InternalTxn> candidate) {
+        java.util.Set<Long> ids = candidate.stream()
+                .map(InternalTxn::id)
+                .collect(java.util.stream.Collectors.toSet());
+        for (List<InternalTxn> existing : valid) {
+            java.util.Set<Long> existingIds = existing.stream()
+                    .map(InternalTxn::id)
+                    .collect(java.util.stream.Collectors.toSet());
+            if (existingIds.equals(ids)) return true;
+        }
+        return false;
     }
 
     private Candidate candidate(List<InternalTxn> subset, long gross, long fees, long lineAmount) {

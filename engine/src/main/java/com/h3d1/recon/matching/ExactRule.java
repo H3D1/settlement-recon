@@ -33,7 +33,7 @@ public class ExactRule implements MatchRule {
     }
 
     public static long net(long gross) {
-        long fee = Math.round(gross * 0.008);
-        return gross - fee;
+        long absoluteFee = Math.round(Math.abs(gross) * 0.008) + 10;
+        return gross < 0 ? gross + absoluteFee : gross - absoluteFee;
     }
 }

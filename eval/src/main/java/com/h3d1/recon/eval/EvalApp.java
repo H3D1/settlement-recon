@@ -92,7 +92,10 @@ public class EvalApp {
                     matches.add(statementLineId + ":" + internalTxnId);
                 }
                 if (fields.length >= 3 && !fields[2].trim().isBlank()) {
-                    breaks.put(statementLineId, fields[2].trim());
+                    String key = statementLineId.isBlank()
+                            ? "txn:" + internalTxnId
+                            : statementLineId;
+                    breaks.put(key, fields[2].trim());
                 }
             }
         }
@@ -115,7 +118,10 @@ public class EvalApp {
                     matches.add(statementLineId + ":" + internalTxnId);
                 }
                 if (fields.length >= 3 && !fields[2].trim().isBlank()) {
-                    breaks.put(statementLineId, fields[2].trim());
+                    String key = statementLineId.isBlank()
+                            ? "txn:" + internalTxnId
+                            : statementLineId;
+                    breaks.put(key, fields[2].trim());
                 }
             }
         }

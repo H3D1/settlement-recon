@@ -18,6 +18,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.batch.core.step.tasklet.Tasklet;
+import org.springframework.batch.core.step.builder.TaskletStepBuilder;
 
 import javax.sql.DataSource;
 import java.util.Map;
@@ -84,7 +86,9 @@ public class ReconciliationBatchConfig {
                 select t.id,t.merchant_id,t.reference,t.reference_norm,t.amount,t.currency,
                        t.booked_at,t.kind,t.settlement_id
                 from internal_txn t
+                join import_file i on i.id=t.file_id
                 where t.merchant_id=?
+                  and i.source='INTERNAL'
                   and not exists (
                     select 1 from match_item mi where mi.internal_txn_id=t.id
                   )
@@ -128,20 +132,40 @@ public class ReconciliationBatchConfig {
             Partitioner merchantPartitioner,
             @Qualifier("reconcilePartitionStep")
             Step reconcilePartitionStep) {
+        SimpleAsyncTaskExecutor executor =
+                new SimpleAsyncTaskExecutor("reconcile-");
+        executor.setConcurrencyLimit(8);
         return new StepBuilder("reconcileMasterStep", jobRepository)
                 .partitioner(reconcilePartitionStep.getName(), merchantPartitioner)
                 .step(reconcilePartitionStep)
                 .gridSize(250)
-                .taskExecutor(new SimpleAsyncTaskExecutor("reconcile-"))
+                .taskExecutor(executor)
                 .build();
     }
 
     @Bean
     public Job reconcileJob(
             JobRepository jobRepository,
-            @Qualifier("reconcileMasterStep") Step reconcileMasterStep) {
+            @Qualifier("reconcileMasterStep") Step reconcileMasterStep,
+            @Qualifier("missingBankStep") Step missingBankStep) {
         return new JobBuilder("reconcileJob", jobRepository)
                 .start(reconcileMasterStep)
+                .next(missingBankStep)
+                .build();
+    }
+
+    @Bean
+    public MissingBankTasklet missingBankTasklet(JdbcTemplate jdbc) {
+        return new MissingBankTasklet(jdbc);
+    }
+
+    @Bean
+    public Step missingBankStep(
+            JobRepository jobRepository,
+            PlatformTransactionManager transactionManager,
+            MissingBankTasklet missingBankTasklet) {
+        return new StepBuilder("missingBankStep", jobRepository)
+                .tasklet(missingBankTasklet, transactionManager)
                 .build();
     }
 }

@@ -4,16 +4,32 @@ A Java 17 reconciliation service that compares internal payment records with ban
 
 > **Synthetic data only.** The bundled generator creates reproducible synthetic transactions and statements. It is not calibrated to real banks or payment providers.
 
+## Portfolio status
+
+This repository is a learning and portfolio project, not a deployed payment or reconciliation system.
+The implementation and current documentation were developed in two focused stages:
+
+- **Day 1:** Java/Spring reconciliation core, data model, matching rules, Spring Batch, REST API, exception workflow, and audit records.
+- **Day 2:** Evaluation calculator, restart-safety tests, and PostgreSQL 16 Testcontainers integration tests.
+
+The project is presented as a synthetic, measured engineering benchmark rather than a production payments
+system. The remaining portfolio work is a demonstrator and architecture image, while the full 100k
+low/default/high scenario exports are already recorded in `docs/metrics.md`.
+
 ## Headline metrics
 
 | Metric | Target | Current |
 |---|---:|---:|
-| Auto-match rate | >= 97% | To be measured |
-| Precision | >= 99.5% | To be measured |
-| Recall | >= 97% | To be measured |
-| Throughput | >= 5,000 lines/sec | To be measured |
-| Break categories handled | >= 6 | 6 reason codes |
+| Auto-match rate | >= 97% | 98.54% default |
+| Precision | >= 99.5% | 98.54% default |
+| Recall | >= 97% | 98.54% default |
+| Throughput | >= 5,000 lines/sec | 2246 lines/sec default |
+| Break categories handled | >= 6 | 5 reason codes implemented |
 | Re-import | unchanged | SHA-256 idempotency |
+
+Measured on PostgreSQL 16/Testcontainers with 100,000 synthetic internal transactions and the default seed
+42 noise profile. Low: 99.97% auto-match/precision/recall at 2001 lines/sec. High: 90.56% at 2446 lines/sec.
+Precision and recall below the guide target are retained here rather than hidden.
 
 ## Run
 
@@ -26,12 +42,33 @@ curl -F "file=@data/bank.csv" -F "source=BANK" http://localhost:8080/imports
 curl -X POST "http://localhost:8080/reconciliations?importId=<bank-import-id>"
 ```
 
+## Demo
+
+The demo script generates 1,000 synthetic transactions, starts PostgreSQL and the engine, imports both
+CSV files, and starts reconciliation:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File demo.ps1
+```
+
 ## Architecture
 
 - `generator/` — deterministic synthetic CSV generator
 - `engine/` — Spring Boot REST API, Flyway, Spring JDBC, matching rules
 - `eval/` — truth-based metrics report
 - `docs/` — generated metrics and project diagrams
+
+```mermaid
+flowchart LR
+  G[Deterministic CSV generator] --> I[Idempotent importer]
+  I --> DB[(PostgreSQL)]
+  DB --> B[Merchant-partitioned Spring Batch]
+  B --> M[EXACT -> TOLERANCE -> MANY_TO_ONE -> FUZZY]
+  M --> R[Append-only matches]
+  M --> E[Exceptions and audit trail]
+  R --> V[Truth-based evaluation]
+  E --> V
+```
 
 ## Current implementation
 

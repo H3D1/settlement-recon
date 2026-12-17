@@ -29,7 +29,7 @@ class RestartSafetyTest {
                 42,
                 "ABC",
                 "ABC",
-                9920,
+                9910,
                 "USD",
                 LocalDate.of(2026, 1, 2),
                 null);
@@ -58,10 +58,10 @@ class RestartSafetyTest {
                 "PAYMENT",
                 null);
         StatementLine firstLine = new StatementLine(
-                10, 1, 1, 42, "ABC", "ABC", 9920,
+                10, 1, 1, 42, "ABC", "ABC", 9910,
                 "USD", LocalDate.of(2026, 1, 2), null);
         StatementLine secondLine = new StatementLine(
-                11, 1, 2, 42, "ABC", "ABC", 9920,
+                11, 1, 2, 42, "ABC", "ABC", 9910,
                 "USD", LocalDate.of(2026, 1, 2), null);
         ReconciliationItemProcessor processor =
                 new ReconciliationItemProcessor(List.of(txn));

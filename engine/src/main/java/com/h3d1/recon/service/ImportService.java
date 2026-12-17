@@ -231,7 +231,6 @@ public class ImportService {
 
     private Object[] parseBankRow(RawRow row, Map<String, Integer> columns, long fileId) {
         long id = Long.parseLong(value(row, columns, "id"));
-        int lineNo = Integer.parseInt(value(row, columns, "file_line"));
         String merchantHint = value(row, columns, "merchant_hint");
         String reference = value(row, columns, "reference_raw");
         long amount = Long.parseLong(value(row, columns, "amount"));
@@ -242,7 +241,7 @@ public class ImportService {
         return new Object[]{
                 id,
                 fileId,
-                lineNo,
+                row.lineNo(),
                 merchantHint,
                 reference,
                 Normalization.normalize(reference),

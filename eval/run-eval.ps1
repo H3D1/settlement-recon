@@ -16,6 +16,21 @@ foreach ($scenario in $scenarios) {
         --scenario $scenario `
         --seed 42 `
         --n 100000
+    $runtimePath = "eval/scenarios/$scenario/runtime.txt"
+    if (Test-Path $runtimePath) {
+        $runtime = Get-Content $runtimePath
+        $lines = ($runtime | Where-Object { $_ -like 'statement_lines=*' }).Split('=')[1]
+        $elapsed = ($runtime | Where-Object { $_ -like 'elapsed_millis=*' }).Split('=')[1]
+        $scenarioReport = java -jar eval/target/eval.jar `
+            --truth $truth `
+            --matches $matches `
+            --output "eval/scenarios/$scenario/metrics.md" `
+            --scenario $scenario `
+            --seed 42 `
+            --n 100000 `
+            --throughput-lines $lines `
+            --elapsed-millis $elapsed
+    }
     $reports += $scenarioReport
 }
 

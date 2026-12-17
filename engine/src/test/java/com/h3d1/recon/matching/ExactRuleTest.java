@@ -16,7 +16,7 @@ class ExactRuleTest {
         InternalTxn txn = new InternalTxn(1, 42, "P42M000000000001", "P42M000000000001",
                 10000, "USD", LocalDate.of(2026, 1, 1), "PAYMENT", "1");
         StatementLine line = new StatementLine(10, 1, 1, 42, "P42M000000000001",
-                "P42M000000000001", 9920, "USD", LocalDate.of(2026, 1, 2), "1");
+                "P42M000000000001", ExactRule.net(10000), "USD", LocalDate.of(2026, 1, 2), "1");
         List<Candidate> candidates = new ExactRule().propose(line, new MatchContext(List.of(txn), Set.of()));
         assertThat(candidates).hasSize(1);
     }

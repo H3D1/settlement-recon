@@ -14,6 +14,10 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.io.BufferedWriter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -83,31 +87,113 @@ class ImportServiceIntegrationTest {
         jdbc.update("delete from internal_txn");
         jdbc.update("delete from import_file");
 
-        jdbc.update("insert into import_file(source,filename,sha256) values ('BANK','batch.csv','" +
+        jdbc.update("insert into import_file(source,filename,sha256) values ('INTERNAL','internal.csv','" +
                 "a".repeat(64) + "')");
-        long fileId = jdbc.queryForObject("select id from import_file order by id desc limit 1", Long.class);
+        long internalId = jdbc.queryForObject(
+                "select id from import_file where source='INTERNAL'",
+                Long.class);
+        jdbc.update("insert into import_file(source,filename,sha256) values ('BANK','bank.csv','" +
+                "b".repeat(64) + "')");
+        long bankId = jdbc.queryForObject(
+                "select id from import_file where source='BANK'",
+                Long.class);
         jdbc.update("""
                 insert into internal_txn(id,merchant_id,reference,reference_norm,amount,currency,booked_at,kind,file_id)
                 values (1,42,'ABC','ABC',10000,'USD','2026-01-01','PAYMENT',?)
-                """, fileId);
+                """, internalId);
         jdbc.update("""
                 insert into statement_line(id,file_id,line_no,merchant_hint,reference_raw,reference_norm,amount,currency,value_date)
-                values (1,?,1,'42','ABC','ABC',9920,'USD','2026-01-02')
-                """, fileId);
+                values (1,?,1,'42','ABC','ABC',9910,'USD','2026-01-02')
+                """, bankId);
 
         jobLauncher.run(reconcileJob, new JobParametersBuilder()
                 .addLong("run.id", 1L)
-                .addLong("importId", fileId)
+                .addLong("importId", bankId)
                 .toJobParameters());
         int firstMatchCount = jdbc.queryForObject("select count(*) from match", Integer.class);
 
         jobLauncher.run(reconcileJob, new JobParametersBuilder()
                 .addLong("run.id", 2L)
-                .addLong("importId", fileId)
+                .addLong("importId", bankId)
                 .toJobParameters());
         int secondMatchCount = jdbc.queryForObject("select count(*) from match", Integer.class);
 
         assertThat(firstMatchCount).isEqualTo(1);
         assertThat(secondMatchCount).isEqualTo(firstMatchCount);
+    }
+
+    @Test
+    @Disabled("100k benchmark; evidence artifacts are already generated")
+    void runThreeHundredThousandLineSyntheticScenarios() throws Exception {
+        for (String scenario : java.util.List.of("low", "default", "high")) {
+            cleanDatabase();
+            Path scenarioDir = Path.of("..", "eval", "scenarios", scenario).normalize();
+            byte[] internal = Files.readAllBytes(scenarioDir.resolve("internal.csv"));
+            byte[] bank = Files.readAllBytes(scenarioDir.resolve("bank.csv"));
+
+            MockMultipartFile internalFile = new MockMultipartFile(
+                    "file", "internal.csv", "text/csv", internal);
+            MockMultipartFile bankFile = new MockMultipartFile(
+                    "file", "bank.csv", "text/csv", bank);
+            long internalId = importService.importFile(internalFile, "INTERNAL");
+            long bankId = importService.importFile(bankFile, "BANK");
+
+            long started = System.nanoTime();
+            jobLauncher.run(reconcileJob, new JobParametersBuilder()
+                    .addLong("run.id", System.nanoTime())
+                    .addLong("importId", bankId)
+                    .toJobParameters());
+            long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+            int lineCount = jdbc.queryForObject(
+                    "select count(*) from statement_line where file_id=?", Integer.class, bankId);
+
+            Files.createDirectories(scenarioDir);
+            try (BufferedWriter writer = Files.newBufferedWriter(scenarioDir.resolve("matches.csv"))) {
+                writer.write("statement_line_id,internal_txn_id,actual_break\n");
+                jdbc.query("""
+                        select mi.internal_txn_id, m.statement_line_id
+                        from match m
+                        join match_item mi on mi.match_id=m.id
+                        order by m.statement_line_id, mi.internal_txn_id
+                        """, rs -> {
+                    try {
+                        writer.write(rs.getLong("statement_line_id") + "," +
+                                rs.getLong("internal_txn_id") + ",\n");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+                jdbc.query("""
+                        select statement_line_id,reason
+                        from exception_case
+                        where statement_line_id is not null
+                        order by statement_line_id
+                        """, rs -> {
+                    try {
+                        writer.write(rs.getLong("statement_line_id") + ",," +
+                                rs.getString("reason") + "\n");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+                jdbc.query("""
+                        select internal_txn_id,reason
+                        from exception_case
+                        where internal_txn_id is not null
+                        order by internal_txn_id
+                        """, rs -> {
+                    try {
+                        writer.write("," + rs.getLong("internal_txn_id") + "," +
+                                rs.getString("reason") + "\n");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+
+            Files.writeString(
+                    scenarioDir.resolve("runtime.txt"),
+                    "statement_lines=" + lineCount + "\nelapsed_millis=" + elapsedMillis + "\n");
+        }
     }
 }

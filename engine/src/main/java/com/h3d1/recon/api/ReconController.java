@@ -42,13 +42,15 @@ public class ReconController {
     }
 
     @PostMapping("/imports")
-    public Map<String,Object> upload(@RequestParam MultipartFile file, @RequestParam String source) throws Exception {
+    public Map<String,Object> upload(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("source") String source) throws Exception {
         long id = imports.importFile(file, source);
         return Map.of("importId", id, "filename", file.getOriginalFilename());
     }
 
     @PostMapping("/reconciliations")
-    public Map<String,Object> start(@RequestParam long importId) {
+    public Map<String,Object> start(@RequestParam("importId") long importId) {
         try {
             var execution = jobLauncher.run(reconcileJob, new JobParametersBuilder()
                     .addLong("importId", importId)
@@ -61,7 +63,7 @@ public class ReconController {
     }
 
     @GetMapping("/reconciliations/{id}")
-    public Map<String,Object> status(@PathVariable long id) {
+    public Map<String,Object> status(@PathVariable("id") long id) {
         var execution = jobExplorer.getJobExecution(id);
         if (execution == null) {
             throw new ResponseStatusException(NOT_FOUND, "reconciliation job not found: " + id);
@@ -91,11 +93,11 @@ public class ReconController {
 
     @GetMapping("/exceptions")
     public List<Map<String,Object>> exceptions(
-            @RequestParam(required=false) String reason,
-            @RequestParam(required=false) String status,
-            @RequestParam(required=false) Integer olderThanDays,
-            @RequestParam(defaultValue="0") int page,
-            @RequestParam(defaultValue="100") int size) {
+            @RequestParam(name="reason", required=false) String reason,
+            @RequestParam(name="status", required=false) String status,
+            @RequestParam(name="olderThanDays", required=false) Integer olderThanDays,
+            @RequestParam(name="page", defaultValue="0") int page,
+            @RequestParam(name="size", defaultValue="100") int size) {
         if (page < 0) throw new ResponseStatusException(BAD_REQUEST, "page must be >= 0");
         if (size < 1 || size > 500) throw new ResponseStatusException(BAD_REQUEST,
                 "size must be between 1 and 500");
@@ -118,13 +120,13 @@ public class ReconController {
 
     @PostMapping("/exceptions/{id}/resolve")
     public Map<String,String> resolve(
-            @PathVariable long id,
+            @PathVariable("id") long id,
             @RequestBody ExceptionService.ResolutionRequest request) {
         return exceptionService.resolve(id, request);
     }
 
     @GetMapping("/matches/{id}")
-    public Map<String,Object> match(@PathVariable long id) {
+    public Map<String,Object> match(@PathVariable("id") long id) {
         return jdbc.queryForMap("""
                 select m.*, coalesce(jsonb_agg(mi.internal_txn_id order by mi.internal_txn_id),'[]'::jsonb) as txn_ids
                 from match m left join match_item mi on mi.match_id=m.id
