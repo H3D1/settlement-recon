@@ -10,11 +10,14 @@ public class MatchCoordinator {
         for (MatchRule rule : rules) {
             List<Candidate> candidates = rule.propose(line, ctx);
             if (candidates.size() == 1) {
-                return new MatchDecision(rule.name(), candidates.get(0));
+                return new MatchDecision(rule.name(), candidates.get(0), false);
+            }
+            if (candidates.size() > 1) {
+                return new MatchDecision(rule.name(), null, true);
             }
         }
-        return new MatchDecision(null, null);
+        return new MatchDecision(null, null, false);
     }
 
-    public record MatchDecision(String rule, Candidate candidate) {}
+    public record MatchDecision(String rule, Candidate candidate, boolean ambiguous) {}
 }

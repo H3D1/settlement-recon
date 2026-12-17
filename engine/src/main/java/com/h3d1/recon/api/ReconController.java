@@ -5,6 +5,9 @@ import com.h3d1.recon.service.ReconciliationService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.launch.JobLauncher;
 
 import java.util.List;
 import java.util.Map;
@@ -14,11 +17,16 @@ public class ReconController {
     private final ImportService imports;
     private final ReconciliationService reconciliation;
     private final JdbcTemplate jdbc;
+    private final JobLauncher jobLauncher;
+    private final Job reconcileJob;
 
-    public ReconController(ImportService imports, ReconciliationService reconciliation, JdbcTemplate jdbc) {
+    public ReconController(ImportService imports, ReconciliationService reconciliation, JdbcTemplate jdbc,
+                            JobLauncher jobLauncher, Job reconcileJob) {
         this.imports = imports;
         this.reconciliation = reconciliation;
         this.jdbc = jdbc;
+        this.jobLauncher = jobLauncher;
+        this.reconcileJob = reconcileJob;
     }
 
     @PostMapping("/imports")
@@ -29,8 +37,15 @@ public class ReconController {
 
     @PostMapping("/reconciliations")
     public Map<String,Object> start(@RequestParam long importId) {
-        long id = reconciliation.reconcile(importId);
-        return Map.of("jobId", id);
+        try {
+            var execution = jobLauncher.run(reconcileJob, new JobParametersBuilder()
+                    .addLong("importId", importId)
+                    .addLong("run.id", System.nanoTime())
+                    .toJobParameters());
+            return Map.of("jobId", execution.getId(), "status", execution.getStatus().name());
+        } catch (Exception e) {
+            throw new RuntimeException("Unable to start reconciliation job", e);
+        }
     }
 
     @GetMapping("/reconciliations/{id}")

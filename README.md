@@ -33,6 +33,24 @@ curl -X POST "http://localhost:8080/reconciliations?importId=<bank-import-id>"
 - `eval/` — truth-based metrics report
 - `docs/` — generated metrics and project diagrams
 
+## Current implementation
+
+- SHA-256 file imports are idempotent and rows are streamed in batches.
+- Malformed CSV rows are preserved in `rejected_row` instead of failing the complete import.
+- Matching runs in strict order: EXACT, TOLERANCE, MANY_TO_ONE, then FUZZY.
+- MANY_TO_ONE uses settlement IDs or bounded subset matching with a pool limit of 30 transactions.
+- Ambiguous or unsupported matches become exception cases rather than guessed matches.
+- Spring Batch reconciles 1,000-row chunks through merchant partitions and Spring Batch restart metadata.
+- `match` rows are append-only, and `match_item.internal_txn_id` prevents one transaction from being claimed twice.
+
+## Verification
+
+```bash
+mvn -B -pl engine -am verify
+```
+
+The local build passes 17 unit tests. PostgreSQL Testcontainers integration tests require the Docker daemon and are skipped when Docker is unavailable.
+
 ### Decisions and trade-offs
 
 - **Precision over recall:** strict rules run before fuzzy matching.

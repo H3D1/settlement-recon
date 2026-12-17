@@ -26,6 +26,13 @@ public class ToleranceRule implements MatchRule {
             return List.of(new Candidate(List.of(txn.id()), 1.0 - distance * 0.02,
                     "Amount within tolerance and value date " + distance + " days after booking"));
         }
+        if (matches.size() > 1) {
+            return matches.stream()
+                    .map(txn -> new Candidate(List.of(txn.id()),
+                            0.98 - ChronoUnit.DAYS.between(txn.bookedAt(), line.valueDate()) * 0.02,
+                            "Amount within tolerance and value date within 4 days"))
+                    .toList();
+        }
         return List.of();
     }
 }

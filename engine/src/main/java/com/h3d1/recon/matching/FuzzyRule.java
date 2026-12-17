@@ -24,6 +24,7 @@ public class FuzzyRule implements MatchRule {
             }
         }
         if (matches.size() == 1) return matches;
+        if (matches.size() > 1) return matches;
         return List.of();
     }
 }

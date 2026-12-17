@@ -1,0 +1,142 @@
+package com.h3d1.recon.batch;
+
+import com.h3d1.recon.domain.InternalTxn;
+import com.h3d1.recon.domain.StatementLine;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.partition.support.Partitioner;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcPagingItemReader;
+import org.springframework.batch.item.database.builder.JdbcPagingItemReaderBuilder;
+import org.springframework.batch.item.database.support.PostgresPagingQueryProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import javax.sql.DataSource;
+import java.util.Map;
+
+@Configuration
+public class ReconciliationBatchConfig {
+    @Bean
+    public Partitioner merchantPartitioner(JdbcTemplate jdbc) {
+        return new MerchantPartitioner(jdbc);
+    }
+
+    @Bean
+    @org.springframework.batch.core.configuration.annotation.StepScope
+    public JdbcPagingItemReader<StatementLine> statementReader(
+            DataSource dataSource,
+            @Value("#{stepExecutionContext['merchantId']}") Integer merchantId,
+            @Value("#{jobParameters['importId']}") Long importId) {
+        PostgresPagingQueryProvider provider = new PostgresPagingQueryProvider();
+        provider.setSelectClause("""
+                s.id, s.file_id, s.line_no, s.merchant_hint, s.reference_raw,
+                s.reference_norm, s.amount, s.currency, s.value_date, s.settlement_id
+                """);
+        provider.setFromClause("statement_line s");
+        provider.setWhereClause("""
+                where s.merchant_hint = :merchantId
+                  and s.file_id = :importId
+                  and not exists (select 1 from match m where m.statement_line_id = s.id)
+                  and not exists (select 1 from exception_case e where e.statement_line_id = s.id)
+                """);
+        provider.setSortKeys(Map.of("id", org.springframework.batch.item.database.Order.ASCENDING));
+
+        return new JdbcPagingItemReaderBuilder<StatementLine>()
+                .name("statementReader")
+                .dataSource(dataSource)
+                .queryProvider(provider)
+                .parameterValues(Map.of(
+                        "merchantId", merchantId == null ? -1 : merchantId,
+                        "importId", importId == null ? -1L : importId))
+                .pageSize(1000)
+                .rowMapper((rs, rowNum) -> new StatementLine(
+                        rs.getLong("id"),
+                        rs.getLong("file_id"),
+                        rs.getInt("line_no"),
+                        rs.getString("merchant_hint") == null
+                                ? -1
+                                : Integer.parseInt(rs.getString("merchant_hint").replaceAll("\\D", "")),
+                        rs.getString("reference_raw"),
+                        rs.getString("reference_norm"),
+                        rs.getLong("amount"),
+                        rs.getString("currency"),
+                        rs.getDate("value_date").toLocalDate(),
+                        rs.getString("settlement_id")))
+                .build();
+    }
+
+    @Bean
+    @org.springframework.batch.core.configuration.annotation.StepScope
+    public ReconciliationItemProcessor reconciliationProcessor(
+            JdbcTemplate jdbc,
+            @Value("#{stepExecutionContext['merchantId']}") Integer merchantId) {
+        int merchant = merchantId == null ? -1 : merchantId;
+        java.util.List<InternalTxn> unmatched = jdbc.query("""
+                select t.id,t.merchant_id,t.reference,t.reference_norm,t.amount,t.currency,
+                       t.booked_at,t.kind,t.settlement_id
+                from internal_txn t
+                where t.merchant_id=?
+                  and not exists (
+                    select 1 from match_item mi where mi.internal_txn_id=t.id
+                  )
+                """, (rs, rowNum) -> new InternalTxn(
+                        rs.getLong("id"),
+                        rs.getInt("merchant_id"),
+                        rs.getString("reference"),
+                        rs.getString("reference_norm"),
+                        rs.getLong("amount"),
+                        rs.getString("currency"),
+                        rs.getDate("booked_at").toLocalDate(),
+                        rs.getString("kind"),
+                        rs.getString("settlement_id")),
+                merchant);
+        return new ReconciliationItemProcessor(unmatched);
+    }
+
+    @Bean
+    public ReconciliationItemWriter reconciliationWriter(JdbcTemplate jdbc) {
+        return new ReconciliationItemWriter(jdbc);
+    }
+
+    @Bean
+    public Step reconcilePartitionStep(
+            JobRepository jobRepository,
+            PlatformTransactionManager transactionManager,
+            JdbcPagingItemReader<StatementLine> statementReader,
+            ReconciliationItemProcessor reconciliationProcessor,
+            ReconciliationItemWriter reconciliationWriter) {
+        return new StepBuilder("reconcilePartitionStep", jobRepository)
+                .<StatementLine, ReconciliationItemProcessor.Result>chunk(1000, transactionManager)
+                .reader(statementReader)
+                .processor(reconciliationProcessor)
+                .writer(reconciliationWriter)
+                .build();
+    }
+
+    @Bean
+    public Step reconcileMasterStep(
+            JobRepository jobRepository,
+            Partitioner merchantPartitioner,
+            Step reconcilePartitionStep) {
+        return new StepBuilder("reconcileMasterStep", jobRepository)
+                .partitioner(reconcilePartitionStep.getName(), merchantPartitioner)
+                .step(reconcilePartitionStep)
+                .gridSize(250)
+                .taskExecutor(new SimpleAsyncTaskExecutor("reconcile-"))
+                .build();
+    }
+
+    @Bean
+    public Job reconcileJob(JobRepository jobRepository, Step reconcileMasterStep) {
+        return new JobBuilder("reconcileJob", jobRepository)
+                .start(reconcileMasterStep)
+                .build();
+    }
+}

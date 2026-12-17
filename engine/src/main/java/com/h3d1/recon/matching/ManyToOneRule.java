@@ -19,7 +19,7 @@ public class ManyToOneRule implements MatchRule {
             boolean settlementMatch = line.settlementId() != null && line.settlementId().equals(txn.settlementId());
             boolean inWindow = txn.merchantId() == line.merchantHint()
                     && txn.currency().equals(line.currency())
-                    && distance >= -4 && distance <= 0;
+                    && distance >= 0 && distance <= 4;
             if (settlementMatch || inWindow) pool.add(txn);
         }
 
@@ -35,7 +35,15 @@ public class ManyToOneRule implements MatchRule {
             }
         }
 
-        if (pool.size() > 30) return List.of();
+        if (pool.size() > 30) return ambiguous("Candidate pool exceeds 30 transactions");
+
+        long wholePoolNet = pool.stream().mapToLong(t -> ExactRule.net(t.amount())).sum();
+        if (pool.size() > 1 && Math.abs(wholePoolNet - line.amount()) <= 1) {
+            long gross = pool.stream().mapToLong(InternalTxn::amount).sum();
+            long fees = gross - pool.stream().mapToLong(t -> ExactRule.net(t.amount())).sum();
+            return List.of(candidate(pool, gross, fees, line.amount()));
+        }
+
         List<List<InternalTxn>> valid = boundedSubsets(pool, line.amount());
         if (valid.size() == 1) {
             List<InternalTxn> subset = valid.get(0);
@@ -44,7 +52,15 @@ public class ManyToOneRule implements MatchRule {
             long fees = gross - net;
             return List.of(candidate(subset, gross, fees, line.amount()));
         }
+        if (valid.size() > 1) {
+            return ambiguous("Several valid transaction subsets match the statement line");
+        }
         return List.of();
+    }
+
+    private List<Candidate> ambiguous(String reason) {
+        Candidate sentinel = new Candidate(List.of(), 0.0, reason);
+        return List.of(sentinel, sentinel);
     }
 
     private List<List<InternalTxn>> boundedSubsets(List<InternalTxn> pool, long target) {

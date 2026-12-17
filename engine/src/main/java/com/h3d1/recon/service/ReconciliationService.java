@@ -48,7 +48,10 @@ public class ReconciliationService {
         int matchCount = 0, exceptionCount = 0;
         for (StatementLine line : lines) {
             MatchCoordinator.MatchDecision decision = coordinator.reconcile(line, new MatchContext(unmatched, claimed));
-            if (decision.candidate() != null) {
+            if (decision.ambiguous()) {
+                jdbc.update("insert into exception_case(statement_line_id,reason) values (?, 'AMBIGUOUS')", line.id());
+                exceptionCount++;
+            } else if (decision.candidate() != null) {
                 claimed.addAll(decision.candidate().txnIds());
                 jdbc.update("insert into match(statement_line_id,rule,score,explanation) values (?,?,?,?)",
                         line.id(), decision.rule(), decision.candidate().score(), decision.candidate().explanation());
@@ -76,13 +79,10 @@ public class ReconciliationService {
     }
 
     private String determineLineReason(StatementLine line, List<InternalTxn> unmatched) {
-        boolean sameReference = unmatched.stream().anyMatch(t ->
-                t.referenceNorm().equals(line.referenceNorm()));
-        if (sameReference) return "AMOUNT_MISMATCH";
-        boolean duplicate = jdbc.queryForObject(
+        int duplicateCount = jdbc.queryForObject(
                 "select count(*) from statement_line where reference_norm=? and amount=? and currency=?",
-                Integer.class, line.referenceNorm(), line.amount(), line.currency()) > 1;
-        return duplicate ? "DUPLICATE" : "MISSING_INTERNAL";
+                Integer.class, line.referenceNorm(), line.amount(), line.currency());
+        return ExceptionReasonClassifier.classify(line, unmatched, duplicateCount);
     }
 
     public Map<String,Object> status(long runId) {

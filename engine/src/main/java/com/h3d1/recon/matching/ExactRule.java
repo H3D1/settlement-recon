@@ -23,10 +23,16 @@ public class ExactRule implements MatchRule {
         if (matches.size() == 1) {
             return List.of(new Candidate(matches, 1.0, "EXACT reference, merchant, currency and net amount"));
         }
+        if (matches.size() > 1) {
+            return matches.stream()
+                    .map(txnId -> new Candidate(List.of(txnId), 1.0,
+                            "EXACT reference, merchant, currency and net amount"))
+                    .toList();
+        }
         return List.of();
     }
 
-    static long net(long gross) {
+    public static long net(long gross) {
         long fee = Math.round(gross * 0.008);
         return gross - fee;
     }
