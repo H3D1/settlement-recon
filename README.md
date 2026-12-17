@@ -42,6 +42,8 @@ curl -X POST "http://localhost:8080/reconciliations?importId=<bank-import-id>"
 - Ambiguous or unsupported matches become exception cases rather than guessed matches.
 - Spring Batch reconciles 1,000-row chunks through merchant partitions and Spring Batch restart metadata.
 - `match` rows are append-only, and `match_item.internal_txn_id` prevents one transaction from being claimed twice.
+- Exception queue entries support reason/status/age filtering and pagination.
+- Manual resolutions create append-only MANUAL matches; write-off and rejection remain separate audited status changes.
 
 ## Verification
 
@@ -49,7 +51,7 @@ curl -X POST "http://localhost:8080/reconciliations?importId=<bank-import-id>"
 mvn -B -pl engine -am verify
 ```
 
-The local build passes 17 unit tests. PostgreSQL Testcontainers integration tests require the Docker daemon and are skipped when Docker is unavailable.
+The local build passes 20 unit tests. PostgreSQL Testcontainers integration tests require the Docker daemon and are skipped when Docker is unavailable.
 
 ### Decisions and trade-offs
 
