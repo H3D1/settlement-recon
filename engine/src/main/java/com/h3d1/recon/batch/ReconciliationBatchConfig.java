@@ -27,8 +27,11 @@ import java.util.Map;
 @Configuration
 public class ReconciliationBatchConfig {
     @Bean
-    public Partitioner merchantPartitioner(JdbcTemplate jdbc) {
-        return new MerchantPartitioner(jdbc);
+    @org.springframework.batch.core.configuration.annotation.StepScope
+    public Partitioner merchantPartitioner(
+            JdbcTemplate jdbc,
+            @Value("#{jobParameters['internalImportId']}") Long internalImportId) {
+        return new MerchantPartitioner(jdbc, internalImportId);
     }
 
     @Bean
@@ -36,7 +39,7 @@ public class ReconciliationBatchConfig {
     public JdbcPagingItemReader<StatementLine> statementReader(
             DataSource dataSource,
             @Value("#{stepExecutionContext['merchantId']}") Integer merchantId,
-            @Value("#{jobParameters['importId']}") Long importId) {
+            @Value("#{jobParameters['bankImportId']}") Long bankImportId) {
         PostgresPagingQueryProvider provider = new PostgresPagingQueryProvider();
         provider.setSelectClause("""
                 s.id, s.file_id, s.line_no, s.merchant_hint, s.reference_raw,
@@ -46,7 +49,7 @@ public class ReconciliationBatchConfig {
         provider.setWhereClause("""
                 where s.merchant_hint ~ '^[0-9]+$'
                   and s.merchant_hint::integer = :merchantId
-                  and s.file_id = :importId
+                  and s.file_id = :bankImportId
                   and not exists (select 1 from match m where m.statement_line_id = s.id)
                   and not exists (select 1 from exception_case e where e.statement_line_id = s.id)
                 """);
@@ -58,7 +61,7 @@ public class ReconciliationBatchConfig {
                 .queryProvider(provider)
                 .parameterValues(Map.of(
                         "merchantId", merchantId == null ? -1 : merchantId,
-                        "importId", importId == null ? -1L : importId))
+                        "bankImportId", bankImportId == null ? -1L : bankImportId))
                 .pageSize(1000)
                 .rowMapper((rs, rowNum) -> new StatementLine(
                         rs.getLong("id"),
@@ -80,14 +83,20 @@ public class ReconciliationBatchConfig {
     @org.springframework.batch.core.configuration.annotation.StepScope
     public ReconciliationItemProcessor reconciliationProcessor(
             JdbcTemplate jdbc,
-            @Value("#{stepExecutionContext['merchantId']}") Integer merchantId) {
+            @Value("#{stepExecutionContext['merchantId']}") Integer merchantId,
+            @Value("#{jobParameters['internalImportId']}") Long internalImportId,
+            @Value("#{jobParameters['bankImportId']}") Long bankImportId) {
         int merchant = merchantId == null ? -1 : merchantId;
+        if (internalImportId == null || bankImportId == null) {
+            throw new IllegalArgumentException("bankImportId and internalImportId job parameters are required");
+        }
         java.util.List<InternalTxn> unmatched = jdbc.query("""
                 select t.id,t.merchant_id,t.reference,t.reference_norm,t.amount,t.currency,
                        t.booked_at,t.kind,t.settlement_id
                 from internal_txn t
                 join import_file i on i.id=t.file_id
                 where t.merchant_id=?
+                  and t.file_id=?
                   and i.source='INTERNAL'
                   and not exists (
                     select 1 from match_item mi where mi.internal_txn_id=t.id
@@ -102,8 +111,20 @@ public class ReconciliationBatchConfig {
                         rs.getDate("booked_at").toLocalDate(),
                         rs.getString("kind"),
                         rs.getString("settlement_id")),
-                merchant);
-        return new ReconciliationItemProcessor(unmatched);
+                merchant, internalImportId);
+        java.util.Set<Long> duplicateLineIds = new java.util.HashSet<>(jdbc.queryForList("""
+                select id
+                from (
+                    select id, row_number() over (
+                        partition by merchant_hint, reference_raw, amount, currency, value_date, settlement_id
+                        order by id
+                    ) as occurrence
+                    from statement_line
+                    where file_id=? and merchant_hint=?
+                ) duplicate_lines
+                where occurrence > 1
+                """, Long.class, bankImportId, Integer.toString(merchant)));
+        return new ReconciliationItemProcessor(unmatched, duplicateLineIds);
     }
 
     @Bean

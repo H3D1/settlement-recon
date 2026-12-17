@@ -12,7 +12,9 @@ public final class ExceptionReasonClassifier {
 
     public static String classify(StatementLine line, List<InternalTxn> unmatched, int duplicateCount) {
         for (InternalTxn txn : unmatched) {
-            if (txn.referenceNorm().equals(line.referenceNorm())
+            if (txn.merchantId() == line.merchantHint()
+                    && txn.currency().equals(line.currency())
+                    && txn.referenceNorm().equals(line.referenceNorm())
                     && Math.abs(ExactRule.net(txn.amount()) - line.amount()) > 1) {
                 return "AMOUNT_MISMATCH";
             }

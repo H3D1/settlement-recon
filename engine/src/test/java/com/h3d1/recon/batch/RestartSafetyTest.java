@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,7 +35,7 @@ class RestartSafetyTest {
                 LocalDate.of(2026, 1, 2),
                 null);
         ReconciliationItemProcessor processor =
-                new ReconciliationItemProcessor(List.of(txn));
+                new ReconciliationItemProcessor(List.of(txn), Set.of());
 
         ReconciliationItemProcessor.Result first = processor.process(line);
         ReconciliationItemProcessor.Result replay = processor.process(line);
@@ -64,7 +65,7 @@ class RestartSafetyTest {
                 11, 1, 2, 42, "ABC", "ABC", 9910,
                 "USD", LocalDate.of(2026, 1, 2), null);
         ReconciliationItemProcessor processor =
-                new ReconciliationItemProcessor(List.of(txn));
+                new ReconciliationItemProcessor(List.of(txn), Set.of());
 
         ReconciliationItemProcessor.Result first = processor.process(firstLine);
         ReconciliationItemProcessor.Result second = processor.process(secondLine);

@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -47,16 +48,16 @@ public class EvalApp {
         report.append("| False positives | ").append(result.falsePositives()).append(" |\n");
         report.append("| False negatives | ").append(result.falseNegatives()).append(" |\n");
         report.append("| Auto-match rate | ")
-                .append(String.format("%.2f%%", result.autoMatchRate() * 100)).append(" |\n");
+                .append(String.format(Locale.ROOT, "%.2f%%", result.autoMatchRate() * 100)).append(" |\n");
         report.append("| Precision | ")
-                .append(String.format("%.2f%%", result.precision() * 100)).append(" |\n");
+                .append(String.format(Locale.ROOT, "%.2f%%", result.precision() * 100)).append(" |\n");
         report.append("| Recall | ")
-                .append(String.format("%.2f%%", result.recall() * 100)).append(" |\n");
+                .append(String.format(Locale.ROOT, "%.2f%%", result.recall() * 100)).append(" |\n");
         report.append("| Throughput | ");
         if (result.throughputLinesPerSecond() == 0.0) {
             report.append("Not measured");
         } else {
-            report.append(String.format("%.0f lines/sec", result.throughputLinesPerSecond()));
+            report.append(String.format(Locale.ROOT, "%.0f lines/sec", result.throughputLinesPerSecond()));
         }
         report.append(" |\n");
 
@@ -70,7 +71,7 @@ public class EvalApp {
                         report.append("| ").append(entry.getKey())
                                 .append(" | ").append(accuracy.correct())
                                 .append(" | ").append(accuracy.total())
-                                .append(" | ").append(String.format("%.2f%%", accuracy.percentage()))
+                                .append(" | ").append(String.format(Locale.ROOT, "%.2f%%", accuracy.percentage()))
                                 .append(" |\n");
                     });
         }

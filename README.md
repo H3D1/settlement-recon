@@ -23,13 +23,15 @@ low/default/high scenario exports are already recorded in `docs/metrics.md`.
 | Auto-match rate | >= 97% | 98.54% default |
 | Precision | >= 99.5% | 98.54% default |
 | Recall | >= 97% | 98.54% default |
-| Throughput | >= 5,000 lines/sec | 2246 lines/sec default |
+| Throughput | >= 5,000 lines/sec | 1776 lines/sec default |
 | Break categories handled | >= 6 | 5 reason codes implemented |
 | Re-import | unchanged | SHA-256 idempotency |
 
-Measured on PostgreSQL 16/Testcontainers with 100,000 synthetic internal transactions and the default seed
-42 noise profile. Low: 99.97% auto-match/precision/recall at 2001 lines/sec. High: 90.56% at 2446 lines/sec.
-Precision and recall below the guide target are retained here rather than hidden.
+Measured on PostgreSQL 16/Testcontainers with 100,000 synthetic internal transactions and seed 42. Low:
+99.97% auto-match/precision/recall at 1978 lines/sec. Default: 98.54% at 1776 lines/sec. High: 90.57%
+at 1904 lines/sec. Duplicate-break classification is 100% across these scenarios; amount-mismatch
+classification ranges from 94.79% to 100.00%. See [the full scenario and break breakdown](docs/metrics.md).
+Precision, throughput, and remaining classification gaps are reported rather than hidden.
 
 ## Run
 
@@ -39,7 +41,7 @@ mvn -pl generator -am package
 java -jar generator/target/generator.jar --n 100000 --seed 42 --out data
 curl -F "file=@data/internal.csv" -F "source=INTERNAL" http://localhost:8080/imports
 curl -F "file=@data/bank.csv" -F "source=BANK" http://localhost:8080/imports
-curl -X POST "http://localhost:8080/reconciliations?importId=<bank-import-id>"
+curl -X POST "http://localhost:8080/reconciliations?bankImportId=<bank-import-id>&internalImportId=<internal-import-id>"
 ```
 
 ## Demo
@@ -127,6 +129,10 @@ If a statement line or chunk is replayed after a crash, the replay cannot create
 claimed transaction. PostgreSQL remains the final protection through append-only match items and
 unique transaction constraints.
 
+The PostgreSQL integration suite also runs a child JVM that exits abruptly during its second chunk,
+recovers the stale Spring Batch execution, and verifies that the restarted output matches an uninterrupted
+run.
+
 ### Decisions and trade-offs
 
 - **Precision over recall:** strict rules run before fuzzy matching.
@@ -139,7 +145,7 @@ unique transaction constraints.
 ## API
 
 - `POST /imports`
-- `POST /reconciliations?importId=`
+- `POST /reconciliations?bankImportId=&internalImportId=`
 - `GET /reconciliations/{id}`
 - `GET /exceptions`
 - `POST /exceptions/{id}/resolve`

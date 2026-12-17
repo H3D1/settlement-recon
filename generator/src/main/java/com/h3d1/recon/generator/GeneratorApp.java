@@ -59,6 +59,7 @@ public class GeneratorApp implements Runnable {
                 }
 
                 long bankLineId = 1;
+                List<String> duplicateCandidates = new ArrayList<>();
                 for (GeneratedTxn txn : single) {
                     if (random.nextDouble() < profile.missingInBank()) {
                         truthWriter.write("," + txn.id() + ",MISSING_IN_BANK\n");
@@ -70,7 +71,8 @@ public class GeneratorApp implements Runnable {
                             random,
                             profile,
                             bankLineId,
-                            txn);
+                            txn,
+                            duplicateCandidates);
                 }
 
                 for (List<GeneratedTxn> settlement : settlements.values()) {
@@ -86,27 +88,28 @@ public class GeneratorApp implements Runnable {
                             random,
                             profile,
                             bankLineId,
-                            settlement);
+                            settlement,
+                            duplicateCandidates);
                 }
 
                 int extraCount = (int) Math.round(n * profile.extraInBank());
                 for (int i = 0; i < extraCount; i++) {
                     GeneratedTxn extra = transactions.get(random.nextInt(transactions.size()));
-                    bankWriter.write(bankLineId + ",1," +
-                            extra.merchantId() + ",EXTRA-" + seed + "-" + i + "," +
+                    String duplicateCandidate = extra.merchantId() + ",EXTRA-" + seed + "-" + i + "," +
                             extra.amount() + ",USD," +
-                            shiftedValueDate(extra.bookedAt(), random, profile) + ",\n");
+                            shiftedValueDate(extra.bookedAt(), random, profile) + ",";
+                    bankWriter.write(bankLineId + ",1," + duplicateCandidate + "\n");
                     truthWriter.write(bankLineId + ",,MISSING_INTERNAL\n");
+                    duplicateCandidates.add(duplicateCandidate);
                     bankLineId++;
                 }
 
-                int duplicateCount = (int) Math.round(n * profile.duplicateBank());
+                int duplicateCount = Math.min(
+                        (int) Math.round(n * profile.duplicateBank()),
+                        duplicateCandidates.size());
                 for (int i = 0; i < duplicateCount; i++) {
-                    GeneratedTxn source = transactions.get(random.nextInt(transactions.size()));
-                    bankWriter.write(bankLineId + ",1," +
-                            source.merchantId() + "," + source.reference() + "," +
-                            netAmount(source.amount(), profile) + ",USD," +
-                            shiftedValueDate(source.bookedAt(), random, profile) + ",\n");
+                    String sourceLine = duplicateCandidates.get(random.nextInt(duplicateCandidates.size()));
+                    bankWriter.write(bankLineId + ",1," + sourceLine + "\n");
                     truthWriter.write(bankLineId + ",,DUPLICATE\n");
                     bankLineId++;
                 }
@@ -159,25 +162,27 @@ public class GeneratorApp implements Runnable {
                                  Random random,
                                  NoiseProfile profile,
                                  long lineId,
-                                 GeneratedTxn txn) throws Exception {
+                                 GeneratedTxn txn,
+                                 List<String> duplicateCandidates) throws Exception {
         long amount = netAmount(txn.amount(), profile);
         if (random.nextDouble() < profile.rounding()) {
             amount += random.nextBoolean() ? 1 : -1;
         }
-        if (random.nextDouble() < profile.amountMismatch()) {
+        boolean amountMismatch = random.nextDouble() < profile.amountMismatch();
+        if (amountMismatch) {
             amount += random.nextInt(401) + 100;
-            bankWriter.write(lineId + ",1," + txn.merchantId() + "," +
-                    damagedReference(txn.reference(), random, profile) + "," +
-                    amount + ",USD," +
-                    shiftedValueDate(txn.bookedAt(), random, profile) + ",\n");
+        }
+        String bankLine = txn.merchantId() + "," +
+                damagedReference(txn.reference(), random, profile) + "," +
+                amount + ",USD," +
+                shiftedValueDate(txn.bookedAt(), random, profile) + ",";
+        bankWriter.write(lineId + ",1," + bankLine + "\n");
+        duplicateCandidates.add(bankLine);
+        if (amountMismatch) {
             truthWriter.write(lineId + "," + txn.id() + ",AMOUNT_MISMATCH\n");
             return lineId + 1;
         }
 
-        bankWriter.write(lineId + ",1," + txn.merchantId() + "," +
-                damagedReference(txn.reference(), random, profile) + "," +
-                amount + ",USD," +
-                shiftedValueDate(txn.bookedAt(), random, profile) + ",\n");
         truthWriter.write(lineId + "," + txn.id() + ",\n");
         return lineId + 1;
     }
@@ -187,7 +192,8 @@ public class GeneratorApp implements Runnable {
                                      Random random,
                                      NoiseProfile profile,
                                      long lineId,
-                                     List<GeneratedTxn> settlement) throws Exception {
+                                     List<GeneratedTxn> settlement,
+                                     List<String> duplicateCandidates) throws Exception {
         GeneratedTxn first = settlement.get(0);
         long gross = settlement.stream().mapToLong(GeneratedTxn::amount).sum();
         long fees = netFees(gross, profile);
@@ -196,11 +202,13 @@ public class GeneratorApp implements Runnable {
             net += random.nextBoolean() ? 1 : -1;
         }
 
-        bankWriter.write(lineId + ",1," + first.merchantId() +
+        String bankLine = first.merchantId() +
                 ",SETTLEMENT-" + first.settlementId() + "," +
                 net + ",USD," +
                 shiftedValueDate(first.bookedAt(), random, profile) + "," +
-                first.settlementId() + "\n");
+                first.settlementId();
+        bankWriter.write(lineId + ",1," + bankLine + "\n");
+        duplicateCandidates.add(bankLine);
         for (GeneratedTxn txn : settlement) {
             truthWriter.write(lineId + "," + txn.id() + ",\n");
         }

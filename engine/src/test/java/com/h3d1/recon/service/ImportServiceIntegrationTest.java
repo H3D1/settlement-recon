@@ -6,8 +6,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.ExitStatus;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobInstance;
+import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.explore.JobExplorer;
 import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -15,11 +23,18 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.io.BufferedWriter;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import com.h3d1.recon.matching.ExactRule;
 
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
@@ -45,6 +60,12 @@ class ImportServiceIntegrationTest {
 
     @Autowired
     Job reconcileJob;
+
+    @Autowired
+    JobExplorer jobExplorer;
+
+    @Autowired
+    JobRepository jobRepository;
 
     @BeforeEach
     void cleanDatabase() {
@@ -108,18 +129,256 @@ class ImportServiceIntegrationTest {
 
         jobLauncher.run(reconcileJob, new JobParametersBuilder()
                 .addLong("run.id", 1L)
-                .addLong("importId", bankId)
+                .addLong("bankImportId", bankId)
+                .addLong("internalImportId", internalId)
                 .toJobParameters());
         int firstMatchCount = jdbc.queryForObject("select count(*) from match", Integer.class);
 
         jobLauncher.run(reconcileJob, new JobParametersBuilder()
                 .addLong("run.id", 2L)
-                .addLong("importId", bankId)
+                .addLong("bankImportId", bankId)
+                .addLong("internalImportId", internalId)
                 .toJobParameters());
         int secondMatchCount = jdbc.queryForObject("select count(*) from match", Integer.class);
 
         assertThat(firstMatchCount).isEqualTo(1);
         assertThat(secondMatchCount).isEqualTo(firstMatchCount);
+    }
+
+    @Test
+    void batchOnlyUsesInternalTransactionsFromThePairedImport() throws Exception {
+        jdbc.update("insert into import_file(source,filename,sha256) values ('INTERNAL','paired.csv','" +
+                "c".repeat(64) + "')");
+        long internalId = jdbc.queryForObject(
+                "select id from import_file where filename='paired.csv'", Long.class);
+        jdbc.update("insert into import_file(source,filename,sha256) values ('INTERNAL','unpaired.csv','" +
+                "d".repeat(64) + "')");
+        long unpairedInternalId = jdbc.queryForObject(
+                "select id from import_file where filename='unpaired.csv'", Long.class);
+        jdbc.update("insert into import_file(source,filename,sha256) values ('BANK','bank.csv','" +
+                "e".repeat(64) + "')");
+        long bankId = jdbc.queryForObject(
+                "select id from import_file where filename='bank.csv'", Long.class);
+        jdbc.update("""
+                insert into internal_txn(id,merchant_id,reference,reference_norm,amount,currency,booked_at,kind,file_id)
+                values (1,42,'ABC','ABC',10000,'USD','2026-01-01','PAYMENT',?),
+                       (2,43,'UNPAIRED','UNPAIRED',5000,'USD','2026-01-01','PAYMENT',?)
+                """, internalId, unpairedInternalId);
+        jdbc.update("""
+                insert into statement_line(id,file_id,line_no,merchant_hint,reference_raw,reference_norm,amount,currency,value_date)
+                values (1,?,1,'42','ABC','ABC',9910,'USD','2026-01-02')
+                """, bankId);
+
+        jobLauncher.run(reconcileJob, new JobParametersBuilder()
+                .addLong("run.id", 3L)
+                .addLong("bankImportId", bankId)
+                .addLong("internalImportId", internalId)
+                .toJobParameters());
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from match_item where internal_txn_id=1", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from exception_case where internal_txn_id=2", Integer.class)).isZero();
+    }
+
+    @Test
+    void onlyTheLaterIdenticalStatementLineIsClassifiedAsDuplicate() throws Exception {
+        jdbc.update("insert into import_file(source,filename,sha256) values ('INTERNAL','duplicate-internal.csv','" +
+                "f".repeat(64) + "')");
+        long internalId = jdbc.queryForObject(
+                "select id from import_file where filename='duplicate-internal.csv'", Long.class);
+        jdbc.update("insert into import_file(source,filename,sha256) values ('BANK','duplicate-bank.csv','" +
+                "e".repeat(64) + "')");
+        long bankId = jdbc.queryForObject(
+                "select id from import_file where filename='duplicate-bank.csv'", Long.class);
+        jdbc.update("""
+                insert into internal_txn(id,merchant_id,reference,reference_norm,amount,currency,booked_at,kind,file_id)
+                values (1,42,'ABC','ABC',10000,'USD','2026-01-01','PAYMENT',?)
+                """, internalId);
+        jdbc.update("""
+                insert into statement_line(id,file_id,line_no,merchant_hint,reference_raw,reference_norm,amount,currency,value_date)
+                values (10,?,1,'42','ABC','ABC',9910,'USD','2026-01-02'),
+                       (11,?,2,'42','ABC','ABC',9910,'USD','2026-01-02')
+                """, bankId, bankId);
+
+        jobLauncher.run(reconcileJob, new JobParametersBuilder()
+                .addLong("run.id", 4L)
+                .addLong("bankImportId", bankId)
+                .addLong("internalImportId", internalId)
+                .toJobParameters());
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from match where statement_line_id=10", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select reason from exception_case where statement_line_id=11", String.class))
+                .isEqualTo("DUPLICATE");
+    }
+
+    @Test
+    void abruptProcessExitAndRestartMatchesAnUninterruptedRun(@TempDir Path tempDir) throws Exception {
+        long baselineInternalId = createImport("INTERNAL", "baseline-internal.csv", 'g');
+        long baselineBankId = createImport("BANK", "baseline-bank.csv", 'h');
+        long restartedInternalId = createImport("INTERNAL", "restart-internal.csv", 'i');
+        long restartedBankId = createImport("BANK", "restart-bank.csv", 'j');
+        int transactionCount = 1205;
+        insertMatchingTransactions(baselineInternalId, baselineBankId, 1, transactionCount);
+        insertMatchingTransactions(restartedInternalId, restartedBankId, 10001, transactionCount);
+
+        JobParameters baselineParameters = jobParameters(baselineBankId, baselineInternalId, 5001L);
+        JobExecution baselineExecution = jobLauncher.run(reconcileJob, baselineParameters);
+        assertThat(baselineExecution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        List<String> baselineMatches = matchFingerprint(baselineBankId, baselineInternalId);
+
+        JobParameters restartParameters = jobParameters(restartedBankId, restartedInternalId, 5002L);
+        Path childOutput = tempDir.resolve("crash-process.log");
+        Process child = startCrashProcess(
+                restartParameters, postgres.getJdbcUrl(), postgres.getUsername(),
+                postgres.getPassword(), childOutput);
+        boolean exited = child.waitFor(90, TimeUnit.SECONDS);
+        if (!exited) {
+            child.destroyForcibly();
+            child.waitFor(10, TimeUnit.SECONDS);
+        }
+        String childLog = Files.readString(childOutput);
+        assertThat(exited)
+                .withFailMessage("Crash test child did not exit in time:\n%s", childLog)
+                .isTrue();
+        assertThat(child.exitValue())
+                .withFailMessage("Crash test child exited unexpectedly:\n%s", childLog)
+                .isEqualTo(73);
+
+        assertThat(matchCount(restartedBankId)).isEqualTo(1000);
+        JobExecution crashedExecution = findExecution(restartParameters);
+        assertThat(crashedExecution.getStatus()).isEqualTo(BatchStatus.STARTED);
+        markCrashedExecutionFailed(crashedExecution);
+
+        JobExecution restartedExecution = jobLauncher.run(reconcileJob, restartParameters);
+
+        assertThat(restartedExecution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(matchFingerprint(restartedBankId, restartedInternalId))
+                .containsExactlyElementsOf(baselineMatches);
+        assertThat(matchCount(restartedBankId)).isEqualTo(transactionCount);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from exception_case where statement_line_id in " +
+                        "(select id from statement_line where file_id=?)", Integer.class, restartedBankId))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from exception_case where internal_txn_id in " +
+                        "(select id from internal_txn where file_id=?)", Integer.class, restartedInternalId))
+                .isZero();
+    }
+
+    private long createImport(String source, String filename, char hashCharacter) {
+        jdbc.update("insert into import_file(source,filename,sha256) values (?,?,?)",
+                source, filename, String.valueOf(hashCharacter).repeat(64));
+        return jdbc.queryForObject("select id from import_file where filename=?", Long.class, filename);
+    }
+
+    private void insertMatchingTransactions(long internalImportId, long bankImportId, long firstId, int count) {
+        List<Object[]> internalRows = new ArrayList<>(count);
+        List<Object[]> statementRows = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            long id = firstId + i;
+            long amount = 10000L + i * 10L;
+            String reference = "RESTART-" + i;
+            internalRows.add(new Object[]{
+                    id, 42, reference, reference, amount, "USD",
+                    LocalDate.of(2026, 1, 1), "PAYMENT", null, internalImportId
+            });
+            statementRows.add(new Object[]{
+                    id, bankImportId, i + 1, "42", reference, reference,
+                    ExactRule.net(amount), "USD", LocalDate.of(2026, 1, 2), null
+            });
+        }
+        jdbc.batchUpdate("""
+                insert into internal_txn(id,merchant_id,reference,reference_norm,amount,currency,booked_at,kind,settlement_id,file_id)
+                values (?,?,?,?,?,?,?,?,?,?)
+                """, internalRows);
+        jdbc.batchUpdate("""
+                insert into statement_line(id,file_id,line_no,merchant_hint,reference_raw,reference_norm,amount,currency,value_date,settlement_id)
+                values (?,?,?,?,?,?,?,?,?,?)
+                """, statementRows);
+    }
+
+    private JobParameters jobParameters(long bankImportId, long internalImportId, long runId) {
+        return new JobParametersBuilder()
+                .addLong("bankImportId", bankImportId)
+                .addLong("internalImportId", internalImportId)
+                .addLong("run.id", runId)
+                .toJobParameters();
+    }
+
+    private Process startCrashProcess(
+            JobParameters parameters,
+            String jdbcUrl,
+            String username,
+            String password,
+            Path output) throws Exception {
+        String classPath = System.getProperty(
+                "surefire.test.class.path", System.getProperty("java.class.path"));
+        String javaExecutable = Path.of(
+                System.getProperty("java.home"),
+                "bin",
+                System.getProperty("os.name").toLowerCase().contains("win") ? "java.exe" : "java"
+        ).toString();
+        return new ProcessBuilder(
+                javaExecutable,
+                "-cp",
+                classPath,
+                "com.h3d1.recon.batch.CrashAfterSecondChunkProcess",
+                jdbcUrl,
+                username,
+                password,
+                String.valueOf(parameters.getLong("bankImportId")),
+                String.valueOf(parameters.getLong("internalImportId")),
+                String.valueOf(parameters.getLong("run.id")))
+                .redirectErrorStream(true)
+                .redirectOutput(output.toFile())
+                .start();
+    }
+
+    private JobExecution findExecution(JobParameters parameters) {
+        for (JobInstance instance : jobExplorer.getJobInstances(reconcileJob.getName(), 0, 100)) {
+            JobExecution execution = jobExplorer.getLastJobExecution(instance);
+            if (execution != null && parameters.equals(execution.getJobParameters())) {
+                return execution;
+            }
+        }
+        throw new AssertionError("Could not find crashed reconciliation job execution");
+    }
+
+    private void markCrashedExecutionFailed(JobExecution execution) {
+        LocalDateTime endedAt = LocalDateTime.now();
+        for (StepExecution stepExecution : execution.getStepExecutions()) {
+            stepExecution.setStatus(BatchStatus.FAILED);
+            stepExecution.setExitStatus(ExitStatus.FAILED);
+            stepExecution.setEndTime(endedAt);
+            jobRepository.update(stepExecution);
+        }
+        execution.setStatus(BatchStatus.FAILED);
+        execution.setExitStatus(ExitStatus.FAILED);
+        execution.setEndTime(endedAt);
+        jobRepository.update(execution);
+    }
+
+    private List<String> matchFingerprint(long bankImportId, long internalImportId) {
+        return jdbc.query("""
+                select s.reference_norm || '|' || t.reference_norm || '|' || m.rule
+                from match m
+                join statement_line s on s.id=m.statement_line_id
+                join match_item mi on mi.match_id=m.id
+                join internal_txn t on t.id=mi.internal_txn_id
+                where s.file_id=? and t.file_id=?
+                order by s.reference_norm,t.reference_norm,m.rule
+                """, (rs, rowNum) -> rs.getString(1), bankImportId, internalImportId);
+    }
+
+    private int matchCount(long bankImportId) {
+        return jdbc.queryForObject("""
+                select count(*)
+                from match m join statement_line s on s.id=m.statement_line_id
+                where s.file_id=?
+                """, Integer.class, bankImportId);
     }
 
     @Test
@@ -141,7 +400,8 @@ class ImportServiceIntegrationTest {
             long started = System.nanoTime();
             jobLauncher.run(reconcileJob, new JobParametersBuilder()
                     .addLong("run.id", System.nanoTime())
-                    .addLong("importId", bankId)
+                    .addLong("bankImportId", bankId)
+                    .addLong("internalImportId", internalId)
                     .toJobParameters());
             long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
             int lineCount = jdbc.queryForObject(

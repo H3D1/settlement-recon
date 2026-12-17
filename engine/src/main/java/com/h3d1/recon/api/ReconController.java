@@ -50,15 +50,32 @@ public class ReconController {
     }
 
     @PostMapping("/reconciliations")
-    public Map<String,Object> start(@RequestParam("importId") long importId) {
+    public Map<String,Object> start(
+            @RequestParam("bankImportId") long bankImportId,
+            @RequestParam("internalImportId") long internalImportId) {
+        validateImportSource(bankImportId, "BANK", "bankImportId");
+        validateImportSource(internalImportId, "INTERNAL", "internalImportId");
         try {
             var execution = jobLauncher.run(reconcileJob, new JobParametersBuilder()
-                    .addLong("importId", importId)
+                    .addLong("bankImportId", bankImportId)
+                    .addLong("internalImportId", internalImportId)
                     .addLong("run.id", System.nanoTime())
                     .toJobParameters());
             return Map.of("jobId", execution.getId(), "status", execution.getStatus().name());
         } catch (Exception e) {
             throw new RuntimeException("Unable to start reconciliation job", e);
+        }
+    }
+
+    private void validateImportSource(long importId, String expectedSource, String parameterName) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from import_file where id=? and source=?",
+                Integer.class,
+                importId,
+                expectedSource);
+        if (count == null || count != 1) {
+            throw new ResponseStatusException(
+                    BAD_REQUEST, parameterName + " must reference an " + expectedSource + " import");
         }
     }
 

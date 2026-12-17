@@ -2,6 +2,7 @@ package com.h3d1.recon.eval;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -54,5 +55,28 @@ class EvaluationCalculatorTest {
                 0);
 
         assertThat(result.breakAccuracy().get("AMBIGUOUS").percentage()).isEqualTo(0.0);
+    }
+
+    @Test
+    void rendersDecimalMetricsConsistentlyAcrossLocales() {
+        Locale previousLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.GERMANY);
+            EvaluationResult result = EvaluationCalculator.calculate(
+                    Set.of("expected"),
+                    Set.of("expected", "unexpected"),
+                    Map.of("line", "DUPLICATE"),
+                    Map.of("line", "DUPLICATE"),
+                    10,
+                    800);
+
+            String report = EvalApp.render("default", 42, 100000, result);
+
+            assertThat(report).contains("| Precision | 50.00% |");
+            assertThat(report).contains("| DUPLICATE | 1 | 1 | 100.00% |");
+            assertThat(report).contains("| Throughput | 13 lines/sec |");
+        } finally {
+            Locale.setDefault(previousLocale);
+        }
     }
 }

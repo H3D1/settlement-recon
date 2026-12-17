@@ -32,7 +32,7 @@ $bankJson = curl.exe -fsSL -X POST `
     "http://localhost:8080/imports"
 $bank = $bankJson | ConvertFrom-Json
 $jobJson = curl.exe -fsSL -X POST `
-    "http://localhost:8080/reconciliations?importId=$($bank.importId)"
+    "http://localhost:8080/reconciliations?bankImportId=$($bank.importId)&internalImportId=$($internal.importId)"
 $job = $jobJson | ConvertFrom-Json
 
 Write-Host "Internal import: $($internal.importId)"

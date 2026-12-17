@@ -15,16 +15,18 @@ public class MissingBankTasklet implements Tasklet {
 
     @Override
     public RepeatStatus execute(StepContribution contribution, ChunkContext context) {
-        Long importId = (Long) context.getStepContext()
+        Long internalImportId = (Long) context.getStepContext()
                 .getJobParameters()
-                .get("importId");
-        if (importId == null) return RepeatStatus.FINISHED;
+                .get("internalImportId");
+        if (internalImportId == null) {
+            throw new IllegalArgumentException("internalImportId job parameter is required");
+        }
 
         int count = jdbc.queryForObject("""
                 select count(*)
                 from internal_txn t
                 join import_file i on i.id=t.file_id
-                where i.id=(select min(id) from import_file where source='INTERNAL')
+                where i.id=? and i.source='INTERNAL'
                   and not exists (
                     select 1 from match_item mi where mi.internal_txn_id=t.id
                   )
@@ -32,13 +34,13 @@ public class MissingBankTasklet implements Tasklet {
                     select 1 from exception_case e
                     where e.internal_txn_id=t.id
                   )
-                """, Integer.class);
+                """, Integer.class, internalImportId);
         jdbc.update("""
                 insert into exception_case(internal_txn_id,reason)
                 select t.id,'MISSING_IN_BANK'
                 from internal_txn t
                 join import_file i on i.id=t.file_id
-                where i.source='INTERNAL'
+                where i.id=? and i.source='INTERNAL'
                   and not exists (
                     select 1 from match_item mi where mi.internal_txn_id=t.id
                   )
@@ -46,7 +48,7 @@ public class MissingBankTasklet implements Tasklet {
                     select 1 from exception_case e
                     where e.internal_txn_id=t.id
                   )
-                """);
+                """, internalImportId);
         contribution.incrementWriteCount(count);
         return RepeatStatus.FINISHED;
     }
