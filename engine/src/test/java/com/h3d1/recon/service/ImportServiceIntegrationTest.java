@@ -13,6 +13,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.junit.jupiter.api.BeforeEach;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,6 +41,19 @@ class ImportServiceIntegrationTest {
 
     @Autowired
     Job reconcileJob;
+
+    @BeforeEach
+    void cleanDatabase() {
+        jdbc.update("delete from match_item");
+        jdbc.update("delete from match");
+        jdbc.update("delete from exception_case");
+        jdbc.update("delete from rejected_row");
+        jdbc.update("delete from statement_line");
+        jdbc.update("delete from internal_txn");
+        jdbc.update("delete from reconciliation_run");
+        jdbc.update("delete from audit_event");
+        jdbc.update("delete from import_file");
+    }
 
     @Test
     void importIsIdempotentAndMalformedRowIsRejected() throws Exception {

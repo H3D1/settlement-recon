@@ -14,6 +14,7 @@ import org.springframework.batch.item.database.support.PostgresPagingQueryProvid
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -41,7 +42,8 @@ public class ReconciliationBatchConfig {
                 """);
         provider.setFromClause("statement_line s");
         provider.setWhereClause("""
-                where s.merchant_hint = :merchantId
+                where s.merchant_hint ~ '^[0-9]+$'
+                  and s.merchant_hint::integer = :merchantId
                   and s.file_id = :importId
                   and not exists (select 1 from match m where m.statement_line_id = s.id)
                   and not exists (select 1 from exception_case e where e.statement_line_id = s.id)
@@ -124,6 +126,7 @@ public class ReconciliationBatchConfig {
     public Step reconcileMasterStep(
             JobRepository jobRepository,
             Partitioner merchantPartitioner,
+            @Qualifier("reconcilePartitionStep")
             Step reconcilePartitionStep) {
         return new StepBuilder("reconcileMasterStep", jobRepository)
                 .partitioner(reconcilePartitionStep.getName(), merchantPartitioner)
@@ -134,7 +137,9 @@ public class ReconciliationBatchConfig {
     }
 
     @Bean
-    public Job reconcileJob(JobRepository jobRepository, Step reconcileMasterStep) {
+    public Job reconcileJob(
+            JobRepository jobRepository,
+            @Qualifier("reconcileMasterStep") Step reconcileMasterStep) {
         return new JobBuilder("reconcileJob", jobRepository)
                 .start(reconcileMasterStep)
                 .build();

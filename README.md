@@ -51,7 +51,44 @@ curl -X POST "http://localhost:8080/reconciliations?importId=<bank-import-id>"
 mvn -B -pl engine -am verify
 ```
 
-The local build passes 20 unit tests. PostgreSQL Testcontainers integration tests require the Docker daemon and are skipped when Docker is unavailable.
+The engine build passes unit tests for matching, exception classification, manual resolution, and restart safety.
+PostgreSQL 16 Testcontainers integration tests passed locally with Docker Desktop: one verifies idempotent
+imports and rejected rows; one verifies that a repeated reconciliation batch produces the same match count.
+Testcontainers skips these integration tests only when Docker is unavailable.
+
+Run PostgreSQL integration tests explicitly with:
+
+```powershell
+mvn -B -pl engine -am -Dtest=ImportServiceIntegrationTest verify
+```
+
+## Evaluation
+
+Place truth and engine-output CSVs under:
+
+- `eval/scenarios/low/truth.csv` and `matches.csv`
+- `eval/scenarios/default/truth.csv` and `matches.csv`
+- `eval/scenarios/high/truth.csv` and `matches.csv`
+
+Truth CSV format: `statement_line_id,internal_txn_id,expected_break`
+
+Match/export CSV format: `statement_line_id,internal_txn_id,actual_break`
+
+Run:
+
+```powershell
+mvn -B -pl eval -am package
+powershell -ExecutionPolicy Bypass -File eval/run-eval.ps1
+```
+
+Throughput is reported only when real statement-line count and elapsed milliseconds are supplied to `EvalApp`; the harness does not estimate or fabricate a throughput value.
+
+## Restart safety
+
+A partition processor claims a transaction once and retains that claim for the partition lifetime.
+If a statement line or chunk is replayed after a crash, the replay cannot create a second match for the
+claimed transaction. PostgreSQL remains the final protection through append-only match items and
+unique transaction constraints.
 
 ### Decisions and trade-offs
 
