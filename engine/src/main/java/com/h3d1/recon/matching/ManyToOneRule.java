@@ -1,0 +1,71 @@
+package com.h3d1.recon.matching;
+
+import com.h3d1.recon.domain.InternalTxn;
+import com.h3d1.recon.domain.StatementLine;
+
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ManyToOneRule implements MatchRule {
+    @Override public String name() { return "MANY_TO_ONE"; }
+
+    @Override
+    public List<Candidate> propose(StatementLine line, MatchContext ctx) {
+        List<InternalTxn> pool = new ArrayList<>();
+        for (InternalTxn txn : ctx.unmatched()) {
+            if (ctx.claimed().contains(txn.id())) continue;
+            long distance = ChronoUnit.DAYS.between(txn.bookedAt(), line.valueDate());
+            boolean settlementMatch = line.settlementId() != null && line.settlementId().equals(txn.settlementId());
+            boolean inWindow = txn.merchantId() == line.merchantHint()
+                    && txn.currency().equals(line.currency())
+                    && distance >= -4 && distance <= 0;
+            if (settlementMatch || inWindow) pool.add(txn);
+        }
+
+        if (line.settlementId() != null) {
+            List<InternalTxn> settlement = pool.stream()
+                    .filter(t -> line.settlementId().equals(t.settlementId())).toList();
+            if (settlement.size() > 1) {
+                long gross = settlement.stream().mapToLong(InternalTxn::amount).sum();
+                long fees = gross - settlement.stream().mapToLong(t -> ExactRule.net(t.amount())).sum();
+                long net = gross - fees;
+                if (Math.abs(net - line.amount()) <= 1)
+                    return List.of(candidate(settlement, gross, fees, line.amount()));
+            }
+        }
+
+        if (pool.size() > 30) return List.of();
+        List<List<InternalTxn>> valid = boundedSubsets(pool, line.amount());
+        if (valid.size() == 1) {
+            List<InternalTxn> subset = valid.get(0);
+            long gross = subset.stream().mapToLong(InternalTxn::amount).sum();
+            long net = subset.stream().mapToLong(t -> ExactRule.net(t.amount())).sum();
+            long fees = gross - net;
+            return List.of(candidate(subset, gross, fees, line.amount()));
+        }
+        return List.of();
+    }
+
+    private List<List<InternalTxn>> boundedSubsets(List<InternalTxn> pool, long target) {
+        List<List<InternalTxn>> valid = new ArrayList<>();
+        for (int mask = 1; mask < (1 << pool.size()) && valid.size() < 2; mask++) {
+            if (Integer.bitCount(mask) < 2) continue;
+            List<InternalTxn> subset = new ArrayList<>();
+            long net = 0;
+            for (int i = 0; i < pool.size(); i++) if ((mask & (1 << i)) != 0) {
+                subset.add(pool.get(i));
+                net += ExactRule.net(pool.get(i).amount());
+            }
+            if (Math.abs(net - target) <= 1) valid.add(subset);
+        }
+        return valid;
+    }
+
+    private Candidate candidate(List<InternalTxn> subset, long gross, long fees, long lineAmount) {
+        List<Long> ids = subset.stream().map(InternalTxn::id).toList();
+        String explanation = subset.size() + " txns, gross " + gross + ", fees " + fees +
+                ", net " + (gross - fees) + ", matches line " + lineAmount;
+        return new Candidate(ids, 0.99, explanation);
+    }
+}

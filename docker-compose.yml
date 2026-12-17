@@ -1,0 +1,27 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: recon
+      POSTGRES_USER: recon
+      POSTGRES_PASSWORD: recon
+    ports:
+      - "5432:5432"
+    volumes:
+      - recon_pg:/var/lib/postgresql/data
+
+  engine:
+    build:
+      context: .
+      dockerfile: engine/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/recon
+      DB_USER: recon
+      DB_PASSWORD: recon
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+
+volumes:
+  recon_pg:

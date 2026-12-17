@@ -1,2 +1,69 @@
 # settlement-recon
 
+A Java 17 reconciliation service that compares internal payment records with bank/provider statements, explains every match, and sends every unexplained difference to a review queue. The design principle is **precision over recall**: a wrong match silently hides a real error, while a human can resolve an exception quickly.
+
+> **Synthetic data only.** The bundled generator creates reproducible synthetic transactions and statements. It is not calibrated to real banks or payment providers.
+
+## Headline metrics
+
+| Metric | Target | Current |
+|---|---:|---:|
+| Auto-match rate | >= 97% | To be measured |
+| Precision | >= 99.5% | To be measured |
+| Recall | >= 97% | To be measured |
+| Throughput | >= 5,000 lines/sec | To be measured |
+| Break categories handled | >= 6 | 6 reason codes |
+| Re-import | unchanged | SHA-256 idempotency |
+
+## Run
+
+```bash
+docker compose up --build
+mvn -pl generator -am package
+java -jar generator/target/generator.jar --n 100000 --seed 42 --out data
+curl -F "file=@data/internal.csv" -F "source=INTERNAL" http://localhost:8080/imports
+curl -F "file=@data/bank.csv" -F "source=BANK" http://localhost:8080/imports
+curl -X POST "http://localhost:8080/reconciliations?importId=<bank-import-id>"
+```
+
+## Architecture
+
+- `generator/` — deterministic synthetic CSV generator
+- `engine/` — Spring Boot REST API, Flyway, Spring JDBC, matching rules
+- `eval/` — truth-based metrics report
+- `docs/` — generated metrics and project diagrams
+
+### Decisions and trade-offs
+
+- **Precision over recall:** strict rules run before fuzzy matching.
+- **Append-only matches:** matches and audit events are inserted rather than edited.
+- **Bounded subset sum:** many-to-one matching only explores pools of at most 30 transactions and rejects ambiguous pools.
+- **Minor units:** all money is `BIGINT`; there are no floating-point amounts.
+- **Partitioning:** reconciliation ownership is designed around merchant partitions.
+- **Restartability:** Spring Batch metadata and append-only uniqueness prevent a restart from changing final counts.
+
+## API
+
+- `POST /imports`
+- `POST /reconciliations?importId=`
+- `GET /reconciliations/{id}`
+- `GET /exceptions`
+- `POST /exceptions/{id}/resolve`
+- `GET /matches/{id}`
+
+OpenAPI is available at `/swagger-ui/index.html`.
+
+## Limitations
+
+- Synthetic data only
+- One currency per statement line
+- CSV input only; no real bank format parser yet
+- Fee logic is simulated and must be configurable for real providers
+
+## Next
+
+- ISO 20022 `camt.053`
+- FX and cross-currency settlements
+- Multi-bank routing
+- Incremental/real-time reconciliation
+
