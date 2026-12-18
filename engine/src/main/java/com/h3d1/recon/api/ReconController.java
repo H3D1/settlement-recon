@@ -85,23 +85,49 @@ public class ReconController {
         if (execution == null) {
             throw new ResponseStatusException(NOT_FOUND, "reconciliation job not found: " + id);
         }
-        long readCount = execution.getStepExecutions().stream()
-                .mapToLong(step -> step.getReadCount())
-                .sum();
+        Long bankImportId = execution.getJobParameters().getLong("bankImportId");
+        Long internalImportId = execution.getJobParameters().getLong("internalImportId");
+        if (bankImportId == null || internalImportId == null) {
+            throw new ResponseStatusException(
+                    BAD_REQUEST, "reconciliation job is missing its paired import parameters");
+        }
         long writeCount = execution.getStepExecutions().stream()
+                .filter(step -> step.getStepName().startsWith("reconcilePartitionStep:")
+                        || step.getStepName().equals("missingBankStep"))
                 .mapToLong(step -> step.getWriteCount())
                 .sum();
-        int matches = jdbc.queryForObject(
-                "select count(*) from match", Integer.class);
-        int exceptions = jdbc.queryForObject(
-                "select count(*) from exception_case where status='OPEN'", Integer.class);
+        int statementLines = jdbc.queryForObject(
+                "select count(*) from statement_line where file_id=?",
+                Integer.class,
+                bankImportId);
+        int matches = jdbc.queryForObject("""
+                select count(*)
+                from match m
+                join statement_line s on s.id=m.statement_line_id
+                where s.file_id=?
+                """, Integer.class, bankImportId);
+        int exceptions = jdbc.queryForObject("""
+                select count(*)
+                from exception_case e
+                where e.status='OPEN'
+                  and (
+                    exists (
+                      select 1 from statement_line s
+                      where s.id=e.statement_line_id and s.file_id=?
+                    )
+                    or exists (
+                      select 1 from internal_txn t
+                      where t.id=e.internal_txn_id and t.file_id=?
+                    )
+                  )
+                """, Integer.class, bankImportId, internalImportId);
 
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("jobId", execution.getId());
         status.put("status", execution.getStatus().name());
         status.put("startedAt", execution.getStartTime());
         status.put("finishedAt", execution.getEndTime());
-        status.put("statementLines", readCount);
+        status.put("statementLines", statementLines);
         status.put("matches", matches);
         status.put("exceptions", exceptions);
         status.put("written", writeCount);

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="520" viewBox="0 0 1440 520" role="img" aria-labelledby="title description">
+  <title id="title">Settlement reconciliation architecture</title>
+  <desc id="description">Synthetic CSV generation flows through an idempotent import API, PostgreSQL, merchant-partitioned Spring Batch, ordered matching rules, and match or exception results. Evaluation produces scenario metrics.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7293bd"/>
+    </marker>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101a2d"/>
+      <stop offset="1" stop-color="#182a43"/>
+    </linearGradient>
+    <style>
+      text { font-family: Segoe UI, Arial, sans-serif; fill: #edf4ff; }
+      .title { font-size: 26px; font-weight: 700; }
+      .subtitle { font-size: 14px; fill: #a9bdd8; }
+      .node-title { font-size: 16px; font-weight: 650; }
+      .node-copy { font-size: 12px; fill: #b7c8de; }
+      .group { fill: #1b2b42; stroke: #324967; stroke-width: 1.5; }
+      .box { fill: #233a58; stroke: #5b7ca6; stroke-width: 1.5; rx: 12; }
+      .accent { fill: #243f3d; stroke: #54a691; stroke-width: 1.5; rx: 12; }
+      .flow { fill: none; stroke: #7293bd; stroke-width: 2.2; marker-end: url(#arrow); }
+      .flow-label { font-size: 11px; fill: #c6d5e8; }
+    </style>
+  </defs>
+  <rect width="1440" height="520" rx="18" fill="url(#background)"/>
+  <text class="title" x="48" y="52">Settlement reconciliation engine</text>
+  <text class="subtitle" x="48" y="78">Synthetic-data workflow | Java 17, Spring Boot, Spring Batch, PostgreSQL</text>
+
+  <rect class="group" x="34" y="120" width="1372" height="270" rx="16"/>
+  <text class="subtitle" x="58" y="150">RECONCILIATION FLOW</text>
+
+  <rect class="box" x="65" y="200" width="180" height="112"/>
+  <text class="node-title" x="88" y="239">CSV generator</text>
+  <text class="node-copy" x="88" y="266">Internal, bank, truth</text>
+  <text class="node-copy" x="88" y="286">Seeded noise profiles</text>
+
+  <rect class="box" x="305" y="200" width="190" height="112"/>
+  <text class="node-title" x="330" y="239">Import API</text>
+  <text class="node-copy" x="330" y="266">Streaming CSV upload</text>
+  <text class="node-copy" x="330" y="286">SHA-256 idempotency</text>
+
+  <rect class="box" x="555" y="200" width="190" height="112"/>
+  <text class="node-title" x="580" y="239">PostgreSQL</text>
+  <text class="node-copy" x="580" y="266">Imports and transactions</text>
+  <text class="node-copy" x="580" y="286">Matches and exceptions</text>
+
+  <rect class="box" x="805" y="200" width="190" height="112"/>
+  <text class="node-title" x="830" y="239">Spring Batch</text>
+  <text class="node-copy" x="830" y="266">Merchant partitions</text>
+  <text class="node-copy" x="830" y="286">Restartable chunks</text>
+
+  <rect class="box" x="1055" y="200" width="190" height="112"/>
+  <text class="node-title" x="1080" y="239">Matching rules</text>
+  <text class="node-copy" x="1080" y="266">Exact to fuzzy</text>
+  <text class="node-copy" x="1080" y="286">Precision over recall</text>
+
+  <rect class="accent" x="1270" y="200" width="112" height="112"/>
+  <text class="node-title" x="1284" y="239">Results</text>
+  <text class="node-copy" x="1284" y="266">Matches</text>
+  <text class="node-copy" x="1284" y="286">Exceptions</text>
+
+  <path class="flow" d="M245 256 H298"/>
+  <text class="flow-label" x="250" y="241">CSV files</text>
+  <path class="flow" d="M495 256 H548"/>
+  <text class="flow-label" x="499" y="241">validated rows</text>
+  <path class="flow" d="M745 256 H798"/>
+  <text class="flow-label" x="751" y="241">paired imports</text>
+  <path class="flow" d="M995 256 H1048"/>
+  <text class="flow-label" x="1003" y="241">statement lines</text>
+  <path class="flow" d="M1245 256 H1263"/>
+
+  <rect class="accent" x="420" y="428" width="235" height="62"/>
+  <text class="node-title" x="445" y="454">Evaluation harness</text>
+  <text class="node-copy" x="445" y="475">Truth-based precision, recall, throughput</text>
+  <path class="flow" d="M655 459 C790 459 812 355 850 320"/>
+  <text class="flow-label" x="690" y="421">exported output + truth</text>
+
+  <rect class="accent" x="805" y="428" width="220" height="62"/>
+  <text class="node-title" x="830" y="454">Scenario metrics</text>
+  <text class="node-copy" x="830" y="475">Low, default, high noise</text>
+  <path class="flow" d="M655 459 H798"/>
+</svg>

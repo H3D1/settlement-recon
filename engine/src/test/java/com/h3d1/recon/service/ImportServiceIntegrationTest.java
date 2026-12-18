@@ -24,9 +24,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.io.TempDir;
+import com.h3d1.recon.api.ReconController;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.io.BufferedWriter;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -66,6 +68,9 @@ class ImportServiceIntegrationTest {
 
     @Autowired
     JobRepository jobRepository;
+
+    @Autowired
+    ReconController reconController;
 
     @BeforeEach
     void cleanDatabase() {
@@ -212,6 +217,94 @@ class ImportServiceIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "select reason from exception_case where statement_line_id=11", String.class))
                 .isEqualTo("DUPLICATE");
+    }
+
+    @Test
+    void tenThousandTransactionsAcrossMerchantPartitionsMatchWithoutDuplicateClaims() throws Exception {
+        int transactionCount = 10_000;
+        StringBuilder internalCsv = new StringBuilder(
+                "id,merchant_id,reference,amount,currency,booked_at,kind,settlement_id\n");
+        StringBuilder bankCsv = new StringBuilder(
+                "id,file_line,merchant_hint,reference_raw,amount,currency,value_date,settlement_id\n");
+        for (int i = 1; i <= transactionCount; i++) {
+            int merchantId = 1 + (i % 25);
+            long amount = 10_000L + (i * 37L % 500_000L);
+            String reference = "PAY-" + i;
+            internalCsv.append(i).append(',').append(merchantId).append(',')
+                    .append(reference).append(',').append(amount)
+                    .append(",USD,2026-01-01,PAYMENT,\n");
+            bankCsv.append(i).append(',').append(i).append(',')
+                    .append(merchantId).append(',').append(reference).append(',')
+                    .append(ExactRule.net(amount)).append(",USD,2026-01-02,\n");
+        }
+
+        long internalImportId = importService.importFile(new MockMultipartFile(
+                "file", "internal-10k.csv", "text/csv",
+                internalCsv.toString().getBytes(StandardCharsets.UTF_8)), "INTERNAL");
+        long bankImportId = importService.importFile(new MockMultipartFile(
+                "file", "bank-10k.csv", "text/csv",
+                bankCsv.toString().getBytes(StandardCharsets.UTF_8)), "BANK");
+
+        long started = System.nanoTime();
+        JobExecution execution = jobLauncher.run(
+                reconcileJob, jobParameters(bankImportId, internalImportId, 4500L));
+        long elapsedNanos = System.nanoTime() - started;
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(execution.getStepExecutions()).hasSizeGreaterThan(1);
+        int statementLines = jdbc.queryForObject(
+                "select count(*) from statement_line where file_id=?", Integer.class, bankImportId);
+        int matchedPairs = jdbc.queryForObject("""
+                select count(*)
+                from match m
+                join statement_line s on s.id=m.statement_line_id
+                join match_item mi on mi.match_id=m.id
+                join internal_txn t on t.id=mi.internal_txn_id
+                where s.file_id=? and t.file_id=? and s.id=t.id
+                """, Integer.class, bankImportId, internalImportId);
+        int totalMatchedPairs = jdbc.queryForObject("""
+                select count(*)
+                from match m
+                join statement_line s on s.id=m.statement_line_id
+                join match_item mi on mi.match_id=m.id
+                join internal_txn t on t.id=mi.internal_txn_id
+                where s.file_id=? and t.file_id=?
+                """, Integer.class, bankImportId, internalImportId);
+        int duplicateClaims = jdbc.queryForObject("""
+                select count(*)
+                from (
+                    select mi.internal_txn_id
+                    from match_item mi
+                    join internal_txn t on t.id=mi.internal_txn_id
+                    where t.file_id=?
+                    group by mi.internal_txn_id
+                    having count(*) > 1
+                ) duplicate_claims
+                """, Integer.class, internalImportId);
+        long throughput = statementLines * 1_000_000_000L / elapsedNanos;
+
+        assertThat(statementLines).isEqualTo(transactionCount);
+        assertThat(matchedPairs).isEqualTo(transactionCount);
+        assertThat(totalMatchedPairs).isEqualTo(transactionCount);
+        assertThat(duplicateClaims).isZero();
+        assertThat(throughput).isGreaterThanOrEqualTo(500);
+        assertThat(jdbc.queryForObject("""
+                select count(*)
+                from exception_case e
+                join statement_line s on s.id=e.statement_line_id
+                where s.file_id=?
+                """, Integer.class, bankImportId)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*)
+                from exception_case e
+                join internal_txn t on t.id=e.internal_txn_id
+                where t.file_id=?
+                """, Integer.class, internalImportId)).isZero();
+        var status = reconController.status(execution.getId());
+        assertThat(((Number) status.get("statementLines")).intValue()).isEqualTo(transactionCount);
+        assertThat(((Number) status.get("matches")).intValue()).isEqualTo(transactionCount);
+        assertThat(((Number) status.get("exceptions")).intValue()).isZero();
+        assertThat(((Number) status.get("written")).longValue()).isEqualTo(transactionCount);
     }
 
     @Test

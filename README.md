@@ -7,14 +7,16 @@ A Java 17 reconciliation service that compares internal payment records with ban
 ## Portfolio status
 
 This repository is a learning and portfolio project, not a deployed payment or reconciliation system.
-The implementation and current documentation were developed in two focused stages:
+Development was AI-assisted and iterative: I focused my review on the fintech decisions, approved each
+implementation phase, and verified behavior through tests and measured synthetic-data runs.
 
-- **Day 1:** Java/Spring reconciliation core, data model, matching rules, Spring Batch, REST API, exception workflow, and audit records.
-- **Day 2:** Evaluation calculator, restart-safety tests, and PostgreSQL 16 Testcontainers integration tests.
+The backend now covers the guide's core workflow: deterministic synthetic data, paired-file imports,
+ordered matching, exception handling and audit, merchant-partitioned Spring Batch, crash/restart
+verification, and three measured noise scenarios. The optional operator front end remains intentionally
+out of scope; Swagger is API documentation, not a reconciliation dashboard.
 
-The project is presented as a synthetic, measured engineering benchmark rather than a production payments
-system. The remaining portfolio work is a demonstrator and architecture image, while the full 100k
-low/default/high scenario exports are already recorded in `docs/metrics.md`.
+The project is a synthetic engineering benchmark, not a production payments system. Its default and high
+precision and throughput results do not meet every guide target; see the measurements below.
 
 ## Headline metrics
 
@@ -23,7 +25,7 @@ low/default/high scenario exports are already recorded in `docs/metrics.md`.
 | Auto-match rate | >= 97% | 98.54% default |
 | Precision | >= 99.5% | 98.54% default |
 | Recall | >= 97% | 98.54% default |
-| Throughput | >= 5,000 lines/sec | 1776 lines/sec default |
+| Throughput | >= 5,000 lines/sec | 1,776 lines/sec default |
 | Break categories handled | >= 6 | 5 reason codes implemented |
 | Re-import | unchanged | SHA-256 idempotency |
 
@@ -46,8 +48,10 @@ curl -X POST "http://localhost:8080/reconciliations?bankImportId=<bank-import-id
 
 ## Demo
 
-The demo script generates 1,000 synthetic transactions, starts PostgreSQL and the engine, imports both
-CSV files, and starts reconciliation:
+The demo script generates 1,000 synthetic transactions with a fresh, printed seed, starts PostgreSQL and
+the engine, imports both CSV files, and starts reconciliation in an isolated Compose project on ports 5433
+and 8081. The script verifies that the status counts are populated, then prints the reconciliation job ID;
+open the Swagger URL it prints and call `GET /reconciliations/{id}` to inspect the completed run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File demo.ps1
@@ -58,7 +62,12 @@ powershell -ExecutionPolicy Bypass -File demo.ps1
 - `generator/` — deterministic synthetic CSV generator
 - `engine/` — Spring Boot REST API, Flyway, Spring JDBC, matching rules
 - `eval/` — truth-based metrics report
-- `docs/` — generated metrics and project diagrams
+- `docs/` — measured metrics and architecture diagram
+
+![Settlement reconciliation architecture](docs/architecture.svg)
+
+The [detailed architecture and component relationships](.github/modernize/assessment/engines/facts/architecture-diagram.md)
+document the API, batch, matching, persistence, and evaluation paths.
 
 ```mermaid
 flowchart LR
@@ -75,6 +84,7 @@ flowchart LR
 ## Current implementation
 
 - SHA-256 file imports are idempotent and rows are streamed in batches.
+- Generated IDs are namespaced by seed so distinct seed datasets can be imported without primary-key collisions; `--seed` must fit a signed 32-bit integer.
 - Malformed CSV rows are preserved in `rejected_row` instead of failing the complete import.
 - Matching runs in strict order: EXACT, TOLERANCE, MANY_TO_ONE, then FUZZY.
 - MANY_TO_ONE uses settlement IDs or bounded subset matching with a pool limit of 30 transactions.
@@ -91,9 +101,13 @@ mvn -B -pl engine -am verify
 ```
 
 The engine build passes unit tests for matching, exception classification, manual resolution, and restart safety.
-PostgreSQL 16 Testcontainers integration tests passed locally with Docker Desktop: one verifies idempotent
-imports and rejected rows; one verifies that a repeated reconciliation batch produces the same match count.
+PostgreSQL 16 Testcontainers integration tests passed locally with Docker Desktop: they verify idempotent
+imports and rejected rows, repeated-run safety, paired-import isolation, duplicate classification, a 10k
+multi-merchant partition run with a correctness/throughput floor and no duplicate transaction claims, and
+abrupt-process restart equivalence.
 Testcontainers skips these integration tests only when Docker is unavailable.
+The status endpoint reports the bank file's statement-line count and scopes match and open-exception counts
+to the job's paired imports; partition write counts exclude Spring Batch's aggregate master step.
 
 Run PostgreSQL integration tests explicitly with:
 
@@ -132,6 +146,10 @@ unique transaction constraints.
 The PostgreSQL integration suite also runs a child JVM that exits abruptly during its second chunk,
 recovers the stale Spring Batch execution, and verifies that the restarted output matches an uninterrupted
 run.
+
+The 10k integration case runs 25 merchant partitions concurrently, compares all expected statement/transaction
+pairs, checks that no transaction was claimed twice, and enforces a conservative 500 lines/sec floor. This is
+a correctness regression gate, not the headline throughput benchmark.
 
 ### Decisions and trade-offs
 

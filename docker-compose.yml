@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: recon
       POSTGRES_PASSWORD: recon
     ports:
-      - "5432:5432"
+      - "${RECON_DB_PORT:-5432}:5432"
     volumes:
       - recon_pg:/var/lib/postgresql/data
 
@@ -19,7 +19,7 @@ services:
       DB_USER: recon
       DB_PASSWORD: recon
     ports:
-      - "8080:8080"
+      - "${RECON_ENGINE_PORT:-8080}:8080"
     depends_on:
       - postgres
 

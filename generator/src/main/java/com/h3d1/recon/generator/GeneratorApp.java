@@ -17,6 +17,8 @@ import java.util.Random;
 
 @Command(name = "generator", mixinStandardHelpOptions = true)
 public class GeneratorApp implements Runnable {
+    private static final long ID_NAMESPACE_SIZE = 1L << 32;
+
     @Option(names = "--n", defaultValue = "100000") int n;
     @Option(names = "--seed", defaultValue = "42") long seed;
     @Option(names = "--out", defaultValue = ".") Path out;
@@ -31,6 +33,11 @@ public class GeneratorApp implements Runnable {
         try {
             Files.createDirectories(out);
             Random random = new Random(seed);
+            if (seed < Integer.MIN_VALUE || seed > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException(
+                        "--seed must fit in a signed 32-bit integer to keep generated IDs unique");
+            }
+            long idBase = seed * ID_NAMESPACE_SIZE;
             NoiseProfile profile = NoiseProfile.forName(noise);
             Path internal = out.resolve("internal.csv");
             Path bank = out.resolve("bank.csv");
@@ -43,7 +50,7 @@ public class GeneratorApp implements Runnable {
                 bankWriter.write("id,file_line,merchant_hint,reference_raw,amount,currency,value_date,settlement_id\n");
                 truthWriter.write("statement_line_id,internal_txn_id,expected_break\n");
 
-                List<GeneratedTxn> transactions = createTransactions(random, profile);
+                List<GeneratedTxn> transactions = createTransactions(random, profile, idBase);
                 for (GeneratedTxn txn : transactions) {
                     internalWriter.write(txn.csv() + "\n");
                 }
@@ -58,7 +65,7 @@ public class GeneratorApp implements Runnable {
                     }
                 }
 
-                long bankLineId = 1;
+                long bankLineId = idBase + 1;
                 List<String> duplicateCandidates = new ArrayList<>();
                 for (GeneratedTxn txn : single) {
                     if (random.nextDouble() < profile.missingInBank()) {
@@ -122,7 +129,7 @@ public class GeneratorApp implements Runnable {
         }
     }
 
-    private List<GeneratedTxn> createTransactions(Random random, NoiseProfile profile) {
+    private List<GeneratedTxn> createTransactions(Random random, NoiseProfile profile, long idBase) {
         List<GeneratedTxn> transactions = new ArrayList<>(n);
         for (int i = 1; i <= n; i++) {
             int merchantId = 1 + random.nextInt(250);
@@ -144,7 +151,7 @@ public class GeneratorApp implements Runnable {
                     ? "SET-" + merchantId + "-" + random.nextInt(500)
                     : null;
             transactions.add(new GeneratedTxn(
-                    i,
+                    idBase + i,
                     merchantId,
                     reference,
                     amount,
