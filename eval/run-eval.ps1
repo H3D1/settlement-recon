@@ -1,18 +1,18 @@
 $ErrorActionPreference = "Stop"
 
 $scenarios = @("low", "default", "high")
-$reports = @(
+$report = @(
     "# Evaluation metrics",
     "",
     "> Synthetic data only. Seed: 42; N: 100000; currency: USD; fee: 0.8% + 10 minor units.",
     "",
-    "| Profile | Max delay (days) | Missing in bank | Extra in bank | Duplicate lines | Reference damage | Rounding | Amount mismatch |",
-    "|---|---:|---:|---:|---:|---:|---:|---:|",
-    "| low | 1 | 0.10% | 0.10% | 0.05% | 0.50% | 1.00% | 0.10% |",
-    "| default | 3 | 0.50% | 0.30% | 0.20% | 1.00% | 2.00% | 0.30% |",
-    "| high | 5 | 1.00% | 0.60% | 0.40% | 3.00% | 5.00% | 1.00% |",
+    "| Profile | Max delay (days) | Missing in bank | Extra in bank | Duplicate lines | Reference damage | Rounding | Amount mismatch | Unexplained fee |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    "| low | 1 | 0.10% | 0.10% | 0.05% | 0.50% | 1.00% | 0.10% | 0.01% |",
+    "| default | 3 | 0.50% | 0.30% | 0.20% | 1.00% | 2.00% | 0.30% | 0.02% |",
+    "| high | 5 | 1.00% | 0.60% | 0.40% | 3.00% | 5.00% | 1.00% | 0.05% |",
     ""
-)
+) -join "`n"
 
 foreach ($scenario in $scenarios) {
     $truth = "eval/scenarios/$scenario/truth.csv"
@@ -43,7 +43,7 @@ foreach ($scenario in $scenarios) {
             --elapsed-millis $elapsed
     }
     $scenarioLines = ($scenarioReport -join "`n") -split '\r?\n'
-    $reports += (($scenarioLines | Select-Object -Skip 4) -join "`n")
+    $report += "`n`n" + (($scenarioLines | Select-Object -Skip 4) -join "`n")
 }
 
-$reports -join "`n`n" | Set-Content -Encoding UTF8 docs/metrics.md
+$report | Set-Content -Encoding UTF8 docs/metrics.md

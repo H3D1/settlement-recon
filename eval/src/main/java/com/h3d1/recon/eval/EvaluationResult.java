@@ -10,4 +10,6 @@ public record EvaluationResult(
         double recall,
         double autoMatchRate,
         Map<String, BreakAccuracy> breakAccuracy,
+        Map<String, Map<String, Integer>> breakConfusion,
+        Map<String, Integer> falsePositivesByRule,
         double throughputLinesPerSecond) {}

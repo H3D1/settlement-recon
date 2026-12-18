@@ -29,23 +29,32 @@ public class ReconciliationItemProcessor
     @Override
     public Result process(StatementLine line) {
         if (duplicateLineIds.contains(line.id())) {
-            return new Result(line, null, "DUPLICATE");
+            return new Result(line, null, "DUPLICATE", null);
         }
         MatchDecision decision = coordinator.reconcile(
                 line, new MatchContext(unmatched, claimed));
         if (decision.ambiguous()) {
-            return new Result(line, null, "AMBIGUOUS");
+            return new Result(line, null, "AMBIGUOUS", null);
         }
         if (decision.candidate() != null) {
             claimed.addAll(decision.candidate().txnIds());
-            return new Result(line, decision, null);
+            return new Result(line, decision, null, null);
         }
         List<InternalTxn> available = unmatched.stream()
                 .filter(txn -> !claimed.contains(txn.id()))
                 .toList();
-        String reason = ExceptionReasonClassifier.classify(line, available, 1);
-        return new Result(line, null, reason);
+        ExceptionReasonClassifier.Classification classification =
+                ExceptionReasonClassifier.classify(line, available, 1);
+        return new Result(
+                line,
+                null,
+                classification.reason(),
+                classification.internalTxnId());
     }
 
-    public record Result(StatementLine line, MatchDecision decision, String exceptionReason) {}
+    public record Result(
+            StatementLine line,
+            MatchDecision decision,
+            String exceptionReason,
+            Long exceptionInternalTxnId) {}
 }

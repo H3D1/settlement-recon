@@ -17,6 +17,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GeneratorAppTest {
     @Test
+    void defaultProfileGeneratesUnexplainedFeeTruthCases(@TempDir Path output) throws Exception {
+        GeneratorApp app = new GeneratorApp();
+        app.n = 100_000;
+        app.seed = 42;
+        app.out = output;
+        app.noise = "default";
+
+        app.run();
+
+        assertTrue(Files.readAllLines(output.resolve("truth.csv")).stream()
+                .anyMatch(line -> line.endsWith(",UNEXPLAINED_FEE")));
+    }
+
+    @Test
     void differentSeedsProduceDisjointIds(@TempDir Path output) throws Exception {
         GeneratorApp first = new GeneratorApp();
         first.n = 1000;

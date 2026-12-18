@@ -16,9 +16,22 @@ class ReconciliationItemProcessorTest {
         ReconciliationItemProcessor processor =
                 new ReconciliationItemProcessor(List.of(txn(1, 42, "USD", "ABC", 10000)), Set.of());
 
-        ReconciliationItemProcessor.Result result = processor.process(line(42, "USD", "ABC", 9000));
+        ReconciliationItemProcessor.Result result = processor.process(line(42, "USD", "ABC", 10000));
 
         assertThat(result.exceptionReason()).isEqualTo("AMOUNT_MISMATCH");
+        assertThat(result.exceptionInternalTxnId()).isEqualTo(1L);
+    }
+
+    @Test
+    void linksAnUnexplainedFeeExceptionToTheRelatedInternalTransaction() {
+        ReconciliationItemProcessor processor =
+                new ReconciliationItemProcessor(List.of(txn(1, 42, "USD", "ABC", 10000)), Set.of());
+
+        ReconciliationItemProcessor.Result result = processor.process(line(42, "USD", "ABC", 9885));
+
+        assertThat(result.decision()).isNull();
+        assertThat(result.exceptionReason()).isEqualTo("UNEXPLAINED_FEE");
+        assertThat(result.exceptionInternalTxnId()).isEqualTo(1L);
     }
 
     @Test
@@ -29,6 +42,7 @@ class ReconciliationItemProcessorTest {
         ReconciliationItemProcessor.Result result = processor.process(line(42, "USD", "ABC", 9000));
 
         assertThat(result.exceptionReason()).isEqualTo("DUPLICATE");
+        assertThat(result.exceptionInternalTxnId()).isNull();
     }
 
     @Test

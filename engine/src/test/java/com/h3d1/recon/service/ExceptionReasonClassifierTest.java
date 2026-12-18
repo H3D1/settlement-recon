@@ -15,8 +15,19 @@ class ExceptionReasonClassifierTest {
         InternalTxn txn = txn(10000);
         StatementLine line = line("ABC", 9000);
 
-        assertThat(ExceptionReasonClassifier.classify(
-                line, List.of(txn), 1)).isEqualTo("AMOUNT_MISMATCH");
+        var classification = ExceptionReasonClassifier.classify(line, List.of(txn), 1);
+
+        assertThat(classification.reason()).isEqualTo("UNEXPLAINED_FEE");
+        assertThat(classification.internalTxnId()).isEqualTo(txn.id());
+    }
+
+    @Test
+    void classifiesOverpaymentAgainstExpectedNetAsAmountMismatch() {
+        var classification = ExceptionReasonClassifier.classify(
+                line("ABC", 10000), List.of(txn(10000)), 1);
+
+        assertThat(classification.reason()).isEqualTo("AMOUNT_MISMATCH");
+        assertThat(classification.internalTxnId()).isEqualTo(1L);
     }
 
     @Test
@@ -24,15 +35,17 @@ class ExceptionReasonClassifierTest {
         StatementLine line = line("ABC", 9000);
 
         assertThat(ExceptionReasonClassifier.classify(
-                line, List.of(), 2)).isEqualTo("DUPLICATE");
+                line, List.of(), 2).reason()).isEqualTo("DUPLICATE");
     }
 
     @Test
     void classifiesUnmatchedStatementLineAsMissingInternal() {
         StatementLine line = line("ABC", 9000);
 
-        assertThat(ExceptionReasonClassifier.classify(
-                line, List.of(), 1)).isEqualTo("MISSING_INTERNAL");
+        var classification = ExceptionReasonClassifier.classify(line, List.of(), 1);
+
+        assertThat(classification.reason()).isEqualTo("MISSING_INTERNAL");
+        assertThat(classification.internalTxnId()).isNull();
     }
 
     private InternalTxn txn(long amount) {

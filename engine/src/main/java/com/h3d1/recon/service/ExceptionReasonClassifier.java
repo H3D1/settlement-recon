@@ -10,18 +10,26 @@ public final class ExceptionReasonClassifier {
     private ExceptionReasonClassifier() {
     }
 
-    public static String classify(StatementLine line, List<InternalTxn> unmatched, int duplicateCount) {
+    public static Classification classify(
+            StatementLine line, List<InternalTxn> unmatched, int duplicateCount) {
         for (InternalTxn txn : unmatched) {
             if (txn.merchantId() == line.merchantHint()
                     && txn.currency().equals(line.currency())
-                    && txn.referenceNorm().equals(line.referenceNorm())
-                    && Math.abs(ExactRule.net(txn.amount()) - line.amount()) > 1) {
-                return "AMOUNT_MISMATCH";
+                    && txn.referenceNorm().equals(line.referenceNorm())) {
+                long difference = ExactRule.net(txn.amount()) - line.amount();
+                if (Math.abs(difference) > 1) {
+                    String reason = txn.amount() > 0 && difference > 1
+                            ? "UNEXPLAINED_FEE"
+                            : "AMOUNT_MISMATCH";
+                    return new Classification(reason, txn.id());
+                }
             }
         }
         if (duplicateCount > 1) {
-            return "DUPLICATE";
+            return new Classification("DUPLICATE", null);
         }
-        return "MISSING_INTERNAL";
+        return new Classification("MISSING_INTERNAL", null);
     }
+
+    public record Classification(String reason, Long internalTxnId) {}
 }

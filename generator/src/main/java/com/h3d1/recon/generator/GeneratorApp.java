@@ -18,6 +18,7 @@ import java.util.Random;
 @Command(name = "generator", mixinStandardHelpOptions = true)
 public class GeneratorApp implements Runnable {
     private static final long ID_NAMESPACE_SIZE = 1L << 32;
+    private static final long UNEXPLAINED_FEE_MINOR_UNITS = 25;
 
     @Option(names = "--n", defaultValue = "100000") int n;
     @Option(names = "--seed", defaultValue = "42") long seed;
@@ -176,8 +177,13 @@ public class GeneratorApp implements Runnable {
             amount += random.nextBoolean() ? 1 : -1;
         }
         boolean amountMismatch = random.nextDouble() < profile.amountMismatch();
+        boolean unexplainedFee = txn.amount() > 0
+                && !amountMismatch
+                && random.nextDouble() < profile.unexplainedFee();
         if (amountMismatch) {
             amount += random.nextInt(401) + 100;
+        } else if (unexplainedFee) {
+            amount -= UNEXPLAINED_FEE_MINOR_UNITS;
         }
         String bankLine = txn.merchantId() + "," +
                 damagedReference(txn.reference(), random, profile) + "," +
@@ -187,6 +193,10 @@ public class GeneratorApp implements Runnable {
         duplicateCandidates.add(bankLine);
         if (amountMismatch) {
             truthWriter.write(lineId + "," + txn.id() + ",AMOUNT_MISMATCH\n");
+            return lineId + 1;
+        }
+        if (unexplainedFee) {
+            truthWriter.write(lineId + "," + txn.id() + ",UNEXPLAINED_FEE\n");
             return lineId + 1;
         }
 
@@ -289,15 +299,16 @@ public class GeneratorApp implements Runnable {
                                 double duplicateBank,
                                 double referenceDamage,
                                 double rounding,
-                                double amountMismatch) {
+                                double amountMismatch,
+                                double unexplainedFee) {
         static NoiseProfile forName(String name) {
             return switch (name.toLowerCase()) {
                 case "low" -> new NoiseProfile("low", 0.008, 10, 1,
-                        0.001, 0.001, 0.0005, 0.005, 0.01, 0.001);
+                        0.001, 0.001, 0.0005, 0.005, 0.01, 0.001, 0.0001);
                 case "high" -> new NoiseProfile("high", 0.008, 10, 5,
-                        0.01, 0.006, 0.004, 0.03, 0.05, 0.01);
+                        0.01, 0.006, 0.004, 0.03, 0.05, 0.01, 0.0005);
                 default -> new NoiseProfile("default", 0.008, 10, 3,
-                        0.005, 0.003, 0.002, 0.01, 0.02, 0.003);
+                        0.005, 0.003, 0.002, 0.01, 0.02, 0.003, 0.0002);
             };
         }
     }

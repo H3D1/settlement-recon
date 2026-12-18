@@ -82,7 +82,7 @@ public class ReconciliationService {
         int duplicateCount = jdbc.queryForObject(
                 "select count(*) from statement_line where reference_norm=? and amount=? and currency=?",
                 Integer.class, line.referenceNorm(), line.amount(), line.currency());
-        return ExceptionReasonClassifier.classify(line, unmatched, duplicateCount);
+        return ExceptionReasonClassifier.classify(line, unmatched, duplicateCount).reason();
     }
 
     public Map<String,Object> status(long runId) {

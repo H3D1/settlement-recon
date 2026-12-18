@@ -10,30 +10,38 @@ This repository is a learning and portfolio project, not a deployed payment or r
 Development was AI-assisted and iterative: I focused my review on the fintech decisions, approved each
 implementation phase, and verified behavior through tests and measured synthetic-data runs.
 
-The backend now covers the guide's core workflow: deterministic synthetic data, paired-file imports,
+The project now covers the guide's core workflow: deterministic synthetic data, paired-file imports,
 ordered matching, exception handling and audit, merchant-partitioned Spring Batch, crash/restart
-verification, and three measured noise scenarios. The optional operator front end remains intentionally
-out of scope; Swagger is API documentation, not a reconciliation dashboard.
+verification, three measured noise scenarios, and a small operator workbench for demonstrating imports,
+runs, and exception review. Swagger remains the API documentation.
 
-The project is a synthetic engineering benchmark, not a production payments system. Its default and high
-precision and throughput results do not meet every guide target; see the measurements below.
+The project is a synthetic engineering benchmark, not a production payments system. The default scenario
+meets the guide's auto-match, precision, recall, and throughput thresholds; high-noise throughput and
+break-classification precision remain below target. See the measurements below.
 
 ## Headline metrics
 
 | Metric | Target | Current |
 |---|---:|---:|
-| Auto-match rate | >= 97% | 98.54% default |
-| Precision | >= 99.5% | 98.54% default |
-| Recall | >= 97% | 98.54% default |
-| Throughput | >= 5,000 lines/sec | 1,776 lines/sec default |
-| Break categories handled | >= 6 | 5 reason codes implemented |
+| Auto-match rate | >= 97% | 98.45% default |
+| Precision | >= 99.5% | 99.98% default |
+| Recall | >= 97% | 98.67% default |
+| Throughput | >= 5,000 lines/sec | 5,663 lines/sec default |
+| Break categories handled | >= 6 | 6 reason codes implemented |
 | Re-import | unchanged | SHA-256 idempotency |
 
+Auto-match rate is the share of truth-positive statement lines for which every expected transaction link,
+and no extra link, was returned. Precision and recall are measured on statement-line/transaction pairs;
+expected breaks and exception rows are not matches. This distinction matters in reconciliation: a wrong
+pair can hide a payment break, while an exception remains visible for human review.
+
 Measured on PostgreSQL 16/Testcontainers with 100,000 synthetic internal transactions and seed 42. Low:
-99.97% auto-match/precision/recall at 1978 lines/sec. Default: 98.54% at 1776 lines/sec. High: 90.57%
-at 1904 lines/sec. Duplicate-break classification is 100% across these scenarios; amount-mismatch
-classification ranges from 94.79% to 100.00%. See [the full scenario and break breakdown](docs/metrics.md).
-Precision, throughput, and remaining classification gaps are reported rather than hidden.
+100.00% auto-match/precision/recall at 6,008 lines/sec. Default: 98.45% auto-match, 99.98% precision,
+and 98.67% recall at 5,663 lines/sec. High: 89.19% auto-match, 99.92% precision, and 90.72% recall at
+2,570 lines/sec. Three default benchmark runs ranged from 5,285 to 7,285 lines/sec. The default synthetic
+set's six unexplained-fee cases were all classified correctly.
+However, default `MISSING_INTERNAL` and `MISSING_IN_BANK` precision is 18.51% and 28.63%; these excess
+classifications remain visible in the confusion matrix. See [the full scenario and break breakdown](docs/metrics.md).
 
 ## Run
 
@@ -46,12 +54,14 @@ curl -F "file=@data/bank.csv" -F "source=BANK" http://localhost:8080/imports
 curl -X POST "http://localhost:8080/reconciliations?bankImportId=<bank-import-id>&internalImportId=<internal-import-id>"
 ```
 
+Open `http://localhost:8080/` for the workbench, or `/swagger-ui/index.html` for the API docs.
+
 ## Demo
 
 The demo script generates 1,000 synthetic transactions with a fresh, printed seed, starts PostgreSQL and
 the engine, imports both CSV files, and starts reconciliation in an isolated Compose project on ports 5433
-and 8081. The script verifies that the status counts are populated, then prints the reconciliation job ID;
-open the Swagger URL it prints and call `GET /reconciliations/{id}` to inspect the completed run:
+and 8081. The script verifies that the status counts are populated, then prints the reconciliation job ID.
+Open the dashboard URL it prints to review the run and exception queue; Swagger is available alongside it:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File demo.ps1
@@ -90,9 +100,11 @@ flowchart LR
 - MANY_TO_ONE uses settlement IDs or bounded subset matching with a pool limit of 30 transactions.
 - Ambiguous or unsupported matches become exception cases rather than guessed matches.
 - Spring Batch reconciles 1,000-row chunks through merchant partitions and Spring Batch restart metadata.
+- Match records, match items, and exceptions are inserted in chunk-sized batches to reduce database round trips without changing match decisions.
 - `match` rows are append-only, and `match_item.internal_txn_id` prevents one transaction from being claimed twice.
 - Exception queue entries support reason/status/age filtering and pagination.
 - Manual resolutions create append-only MANUAL matches; write-off and rejection remain separate audited status changes.
+- The browser workbench uploads paired CSVs, starts reconciliation, filters the exception queue, and records manual-match or write-off actions through the API.
 
 ## Verification
 
@@ -125,7 +137,10 @@ Place truth and engine-output CSVs under:
 
 Truth CSV format: `statement_line_id,internal_txn_id,expected_break`
 
-Match/export CSV format: `statement_line_id,internal_txn_id,actual_break`
+Match/export CSV format: `statement_line_id,internal_txn_id,rule,actual_break`. Matching-rule
+identity is retained so false-positive pairs can be investigated by rule. `UNEXPLAINED_FEE` cases in the
+synthetic dataset are positive single-payment lines short by 25 minor units; this narrow benchmark
+assumption is not a general-purpose fee detector.
 
 Run:
 

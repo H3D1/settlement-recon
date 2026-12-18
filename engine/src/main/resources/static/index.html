@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#102a36">
+    <title>Settlement Recon | Workbench</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script defer src="/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+    <a class="brand" href="/" aria-label="Settlement Recon home">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>settlement<span class="brand-light">/recon</span></span>
+    </a>
+    <div class="topbar-meta">
+        <span class="environment"><span class="environment-dot"></span>Synthetic environment</span>
+        <a class="docs-link" href="/swagger-ui/index.html">API docs <span aria-hidden="true">&gt;</span></a>
+    </div>
+</header>
+
+<main class="page-shell">
+    <section class="intro">
+        <div>
+            <p class="eyebrow">OPERATIONS WORKBENCH</p>
+            <h1>Settlement reconciliation</h1>
+            <p class="intro-copy">Pair internal payment records with provider statements. Review exceptions before they become tomorrow's breaks.</p>
+        </div>
+        <div id="api-status" class="api-status" role="status" aria-live="polite">
+            <span class="status-dot"></span><span id="api-status-text">Connecting to engine</span>
+        </div>
+    </section>
+
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+    <section class="overview-grid" aria-label="Latest reconciliation">
+        <article class="card run-card">
+            <div class="card-heading">
+                <div>
+                    <p class="eyebrow">LATEST RUN</p>
+                    <h2 id="run-title">No reconciliation yet</h2>
+                </div>
+                <span id="job-status" class="status-badge status-idle">IDLE</span>
+            </div>
+            <p id="run-caption" class="muted">Import a pair of CSV files to start a run.</p>
+            <dl class="metric-grid">
+                <div><dt>Statement lines</dt><dd id="metric-lines">-</dd></div>
+                <div><dt>Matches</dt><dd id="metric-matches">-</dd></div>
+                <div><dt>Open exceptions</dt><dd id="metric-exceptions">-</dd></div>
+            </dl>
+        </article>
+
+        <aside class="card principle-card">
+            <span class="principle-icon" aria-hidden="true">!</span>
+            <p class="eyebrow">CONTROL PRINCIPLE</p>
+            <h2>Precision over recall</h2>
+            <p>A visible exception needs human review. A wrong match can hide a real payment break.</p>
+            <p class="principle-footnote">Synthetic data only | Not a production payment system</p>
+        </aside>
+    </section>
+
+    <section class="card import-card" aria-labelledby="imports-title">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">01 / IMPORT</p>
+                <h2 id="imports-title">Prepare a file pair</h2>
+            </div>
+            <p class="muted">CSV imports are idempotent: uploading the same file again does not duplicate its rows.</p>
+        </div>
+        <div class="file-grid">
+            <div class="file-control">
+                <label for="internal-file">Internal transactions</label>
+                <input id="internal-file" type="file" accept=".csv,text/csv">
+                <button id="import-internal" class="button button-secondary" type="button">Import internal file</button>
+                <p id="internal-import-result" class="file-result">No internal file imported</p>
+            </div>
+            <div class="file-control">
+                <label for="bank-file">Bank or provider statement</label>
+                <input id="bank-file" type="file" accept=".csv,text/csv">
+                <button id="import-bank" class="button button-secondary" type="button">Import statement</button>
+                <p id="bank-import-result" class="file-result">No statement imported</p>
+            </div>
+        </div>
+        <div class="run-actions">
+            <p id="pair-status" class="muted">Import both files to enable reconciliation.</p>
+            <button id="start-reconciliation" class="button button-primary" type="button" disabled>
+                Run reconciliation <span aria-hidden="true">&gt;</span>
+            </button>
+        </div>
+    </section>
+
+    <section class="card exception-card" aria-labelledby="exceptions-title">
+        <div class="section-heading exception-heading">
+            <div>
+                <p class="eyebrow">02 / REVIEW</p>
+                <h2 id="exceptions-title">Exception queue</h2>
+            </div>
+            <button id="refresh-exceptions" class="button button-quiet" type="button">Refresh queue</button>
+        </div>
+        <div class="filters" role="group" aria-label="Filter exceptions">
+            <label>
+                Reason
+                <select id="filter-reason">
+                    <option value="">All reasons</option>
+                    <option value="MISSING_IN_BANK">Missing in bank</option>
+                    <option value="MISSING_INTERNAL">Missing internal</option>
+                    <option value="AMOUNT_MISMATCH">Amount mismatch</option>
+                    <option value="DUPLICATE">Duplicate</option>
+                    <option value="AMBIGUOUS">Ambiguous</option>
+                    <option value="UNEXPLAINED_FEE">Unexplained fee</option>
+                </select>
+            </label>
+            <label>
+                Status
+                <select id="filter-status">
+                    <option value="OPEN">Open</option>
+                    <option value="RESOLVED">Resolved</option>
+                    <option value="WRITTEN_OFF">Written off</option>
+                    <option value="">All statuses</option>
+                </select>
+            </label>
+            <label class="age-filter">
+                Older than
+                <span class="input-with-suffix">
+                    <input id="filter-age" type="number" min="0" inputmode="numeric" placeholder="Any">
+                    <span>days</span>
+                </span>
+            </label>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th scope="col">Case</th>
+                    <th scope="col">Reason</th>
+                    <th scope="col">Statement line</th>
+                    <th scope="col">Internal transaction</th>
+                    <th scope="col">Opened</th>
+                    <th scope="col">Status</th>
+                    <th scope="col"><span class="sr-only">Actions</span></th>
+                </tr>
+                </thead>
+                <tbody id="exception-rows">
+                <tr><td class="table-message" colspan="7">Loading exception queue...</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="table-footer">
+            <span id="page-label" class="muted">Page 1</span>
+            <div class="page-actions">
+                <button id="previous-page" class="button button-quiet" type="button" disabled>Previous</button>
+                <button id="next-page" class="button button-quiet" type="button" disabled>Next</button>
+            </div>
+        </div>
+    </section>
+
+    <footer class="page-footer">
+        <span>Settlement Recon | Learning and portfolio project</span>
+        <span>Decisions are deterministic; review remains human-owned.</span>
+    </footer>
+</main>
+
+<dialog id="resolve-dialog" class="resolve-dialog" aria-labelledby="resolve-title">
+    <form id="resolve-form">
+        <div class="dialog-heading">
+            <div>
+                <p class="eyebrow">EXCEPTION <span id="resolve-case-id"></span></p>
+                <h2 id="resolve-title">Record a resolution</h2>
+            </div>
+            <button id="close-dialog" class="icon-button" type="button" aria-label="Close dialog">x</button>
+        </div>
+        <p id="resolve-line" class="muted"></p>
+        <label for="resolve-action">Action</label>
+        <select id="resolve-action" required>
+            <option value="WRITE_OFF">Write off</option>
+            <option value="MATCH_MANUALLY">Match manually</option>
+        </select>
+        <div id="txn-ids-field" hidden>
+            <label for="resolve-txn-ids">Internal transaction ID(s)</label>
+            <input id="resolve-txn-ids" type="text" inputmode="numeric" placeholder="e.g. 12345, 12346">
+            <p class="field-hint">Separate multiple transaction IDs with commas.</p>
+        </div>
+        <label for="resolve-note">Audit note</label>
+        <textarea id="resolve-note" rows="3" maxlength="500" required placeholder="Explain the decision"></textarea>
+        <p id="resolve-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+            <button id="cancel-resolution" class="button button-secondary" type="button">Cancel</button>
+            <button id="submit-resolution" class="button button-primary" type="submit">Apply resolution</button>
+        </div>
+    </form>
+</dialog>
+</body>
+</html>

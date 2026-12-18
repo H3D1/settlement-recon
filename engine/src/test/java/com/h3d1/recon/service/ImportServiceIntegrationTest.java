@@ -3,8 +3,10 @@ package com.h3d1.recon.service;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.batch.core.Job;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.ExitStatus;
@@ -22,8 +24,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import com.h3d1.recon.api.ReconController;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,9 +38,14 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.h3d1.recon.matching.ExactRule;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @Testcontainers(disabledWithoutDocker = true)
 class ImportServiceIntegrationTest {
     @Container
@@ -72,6 +79,9 @@ class ImportServiceIntegrationTest {
     @Autowired
     ReconController reconController;
 
+    @Autowired
+    MockMvc mockMvc;
+
     @BeforeEach
     void cleanDatabase() {
         jdbc.update("delete from match_item");
@@ -102,6 +112,25 @@ class ImportServiceIntegrationTest {
         assertThat(jdbc.queryForObject("select count(*) from import_file", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from internal_txn", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from rejected_row", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void servesWorkbenchAndStaticAssets() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("index.html"));
+        mockMvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "Settlement reconciliation")));
+        mockMvc.perform(get("/app.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "startReconciliation")));
+        mockMvc.perform(get("/styles.css"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        ".overview-grid")));
     }
 
     @Test
@@ -217,6 +246,40 @@ class ImportServiceIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "select reason from exception_case where statement_line_id=11", String.class))
                 .isEqualTo("DUPLICATE");
+    }
+
+    @Test
+    void unexplainedFeeExceptionLinksTheInternalTransactionAndPreventsMissingBankDuplicate()
+            throws Exception {
+        long internalId = createImport("INTERNAL", "fee-internal.csv", 'k');
+        long bankId = createImport("BANK", "fee-bank.csv", 'l');
+        long gross = 10_000;
+        long expectedNet = ExactRule.net(gross);
+        jdbc.update("""
+                insert into internal_txn(id,merchant_id,reference,reference_norm,amount,currency,booked_at,kind,file_id)
+                values (1,42,'FEE-1','FEE-1',?,'USD','2026-01-01','PAYMENT',?)
+                """, gross, internalId);
+        jdbc.update("""
+                insert into statement_line(id,file_id,line_no,merchant_hint,reference_raw,reference_norm,amount,currency,value_date)
+                values (20,?,1,'42','FEE-1','FEE-1',?,'USD','2026-01-02')
+                """, bankId, expectedNet - 25);
+
+        JobExecution execution = jobLauncher.run(
+                reconcileJob, jobParameters(bankId, internalId, 4501L));
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(jdbc.queryForList("""
+                select reason
+                from exception_case
+                where statement_line_id=20 and internal_txn_id=1
+                """, String.class)).containsExactly("UNEXPLAINED_FEE");
+        assertThat(jdbc.queryForObject("""
+                select count(*)
+                from exception_case
+                where internal_txn_id=1
+                """, Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from match_item where internal_txn_id=1", Integer.class)).isZero();
     }
 
     @Test
@@ -475,9 +538,14 @@ class ImportServiceIntegrationTest {
     }
 
     @Test
-    @Disabled("100k benchmark; evidence artifacts are already generated")
-    void runThreeHundredThousandLineSyntheticScenarios() throws Exception {
-        for (String scenario : java.util.List.of("low", "default", "high")) {
+    @EnabledIfSystemProperty(named = "runSyntheticBenchmark", matches = "true")
+    void runSyntheticScenarios() throws Exception {
+        String configuredScenarios = System.getProperty("benchmarkScenarios", "low,default,high");
+        for (String scenario : configuredScenarios.split(",")) {
+            scenario = scenario.trim();
+            if (!java.util.List.of("low", "default", "high").contains(scenario)) {
+                throw new IllegalArgumentException("Unsupported benchmark scenario: " + scenario);
+            }
             cleanDatabase();
             Path scenarioDir = Path.of("..", "eval", "scenarios", scenario).normalize();
             byte[] internal = Files.readAllBytes(scenarioDir.resolve("internal.csv"));
@@ -502,16 +570,17 @@ class ImportServiceIntegrationTest {
 
             Files.createDirectories(scenarioDir);
             try (BufferedWriter writer = Files.newBufferedWriter(scenarioDir.resolve("matches.csv"))) {
-                writer.write("statement_line_id,internal_txn_id,actual_break\n");
+                writer.write("statement_line_id,internal_txn_id,rule,actual_break\n");
                 jdbc.query("""
-                        select mi.internal_txn_id, m.statement_line_id
+                        select mi.internal_txn_id, m.statement_line_id, m.rule
                         from match m
                         join match_item mi on mi.match_id=m.id
                         order by m.statement_line_id, mi.internal_txn_id
                         """, rs -> {
                     try {
                         writer.write(rs.getLong("statement_line_id") + "," +
-                                rs.getLong("internal_txn_id") + ",\n");
+                                rs.getLong("internal_txn_id") + "," +
+                                rs.getString("rule") + ",\n");
                     } catch (Exception e) {
                         throw new RuntimeException(e);
                     }
@@ -524,7 +593,7 @@ class ImportServiceIntegrationTest {
                         """, rs -> {
                     try {
                         writer.write(rs.getLong("statement_line_id") + ",," +
-                                rs.getString("reason") + "\n");
+                                "," + rs.getString("reason") + "\n");
                     } catch (Exception e) {
                         throw new RuntimeException(e);
                     }
@@ -533,10 +602,11 @@ class ImportServiceIntegrationTest {
                         select internal_txn_id,reason
                         from exception_case
                         where internal_txn_id is not null
+                          and statement_line_id is null
                         order by internal_txn_id
                         """, rs -> {
                     try {
-                        writer.write("," + rs.getLong("internal_txn_id") + "," +
+                        writer.write("," + rs.getLong("internal_txn_id") + ",," +
                                 rs.getString("reason") + "\n");
                     } catch (Exception e) {
                         throw new RuntimeException(e);
