@@ -555,8 +555,12 @@ class ImportServiceIntegrationTest {
                     "file", "internal.csv", "text/csv", internal);
             MockMultipartFile bankFile = new MockMultipartFile(
                     "file", "bank.csv", "text/csv", bank);
+            long internalImportStarted = System.nanoTime();
             long internalId = importService.importFile(internalFile, "INTERNAL");
+            long internalImportMillis = (System.nanoTime() - internalImportStarted) / 1_000_000;
+            long bankImportStarted = System.nanoTime();
             long bankId = importService.importFile(bankFile, "BANK");
+            long bankImportMillis = (System.nanoTime() - bankImportStarted) / 1_000_000;
 
             long started = System.nanoTime();
             jobLauncher.run(reconcileJob, new JobParametersBuilder()
@@ -567,6 +571,8 @@ class ImportServiceIntegrationTest {
             long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
             int lineCount = jdbc.queryForObject(
                     "select count(*) from statement_line where file_id=?", Integer.class, bankId);
+            int internalCount = jdbc.queryForObject(
+                    "select count(*) from internal_txn where file_id=?", Integer.class, internalId);
 
             Files.createDirectories(scenarioDir);
             try (BufferedWriter writer = Files.newBufferedWriter(scenarioDir.resolve("matches.csv"))) {
@@ -616,7 +622,12 @@ class ImportServiceIntegrationTest {
 
             Files.writeString(
                     scenarioDir.resolve("runtime.txt"),
-                    "statement_lines=" + lineCount + "\nelapsed_millis=" + elapsedMillis + "\n");
+                    "internal_rows=" + internalCount
+                            + "\ninternal_import_elapsed_millis=" + internalImportMillis
+                            + "\nbank_rows=" + lineCount
+                            + "\nbank_import_elapsed_millis=" + bankImportMillis
+                            + "\nstatement_lines=" + lineCount
+                            + "\nelapsed_millis=" + elapsedMillis + "\n");
         }
     }
 }

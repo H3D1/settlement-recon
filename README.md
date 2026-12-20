@@ -26,7 +26,7 @@ break-classification precision remain below target. See the measurements below.
 | Auto-match rate | >= 97% | 98.45% default |
 | Precision | >= 99.5% | 99.98% default |
 | Recall | >= 97% | 98.67% default |
-| Throughput | >= 5,000 lines/sec | 5,663 lines/sec default |
+| Throughput | >= 5,000 lines/sec | 8,746 lines/sec default |
 | Break categories handled | >= 6 | 6 reason codes implemented |
 | Re-import | unchanged | SHA-256 idempotency |
 
@@ -36,12 +36,17 @@ expected breaks and exception rows are not matches. This distinction matters in 
 pair can hide a payment break, while an exception remains visible for human review.
 
 Measured on PostgreSQL 16/Testcontainers with 100,000 synthetic internal transactions and seed 42. Low:
-100.00% auto-match/precision/recall at 6,008 lines/sec. Default: 98.45% auto-match, 99.98% precision,
-and 98.67% recall at 5,663 lines/sec. High: 89.19% auto-match, 99.92% precision, and 90.72% recall at
-2,570 lines/sec. Three default benchmark runs ranged from 5,285 to 7,285 lines/sec. The default synthetic
+100.00% auto-match/precision/recall at 6,813 lines/sec. Default: 98.45% auto-match, 99.98% precision,
+and 98.67% recall at 8,746 lines/sec. High: 89.19% auto-match, 99.92% precision, and 90.72% recall at
+2,486 lines/sec. Four observed default benchmark runs ranged from 5,285 to 8,746 lines/sec. The default synthetic
 set's six unexplained-fee cases were all classified correctly.
 However, default `MISSING_INTERNAL` and `MISSING_IN_BANK` precision is 18.51% and 28.63%; these excess
 classifications remain visible in the confusion matrix. See [the full scenario and break breakdown](docs/metrics.md).
+
+The same isolated PostgreSQL benchmark measured imports separately. For each profile, importing 100,000
+internal transactions took 3.1-3.9 seconds; importing about 85,700 statement rows took 2.5-3.6 seconds.
+The combined import time ranged from 5.95 to 7.43 seconds. Generation and reconciliation are excluded;
+per-profile timings are in [the metrics report](docs/metrics.md).
 
 ## Run
 

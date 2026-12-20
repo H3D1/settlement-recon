@@ -1,2 +1,6 @@
+internal_rows=100000
+internal_import_elapsed_millis=3463
+bank_rows=85728
+bank_import_elapsed_millis=2488
 statement_lines=85728
-elapsed_millis=15139
+elapsed_millis=9802

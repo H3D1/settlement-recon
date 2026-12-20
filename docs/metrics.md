@@ -9,6 +9,16 @@
 | high | 5 | 1.00% | 0.60% | 0.40% | 3.00% | 5.00% | 1.00% | 0.05% |
 
 
+## Import timing
+
+Elapsed milliseconds for importing each generated file; file generation and reconciliation are excluded.
+
+| Profile | Internal rows | Internal import (ms) | Statement rows | Statement import (ms) | Combined import (ms) |
+|---|---:|---:|---:|---:|---:|
+| low | 100000 | 3881 | 85759 | 3548 | 7429 |
+| default | 100000 | 3463 | 85728 | 2488 | 5951 |
+| high | 100000 | 3144 | 85789 | 2854 | 5998 |
+
 ## Scenario: low
 
 Auto-match rate is the share of truth-positive statement lines whose complete transaction associations are correct. Precision and recall are measured over statement-line/transaction pairs; expected breaks and engine exceptions are not counted as matches.
@@ -21,7 +31,7 @@ Auto-match rate is the share of truth-positive statement lines whose complete tr
 | Auto-match rate | 100.00% |
 | Precision | 100.00% |
 | Recall | 100.00% |
-| Throughput | 6008 lines/sec |
+| Throughput | 6813 lines/sec |
 
 ### Break-category summary
 
@@ -57,7 +67,7 @@ Auto-match rate is the share of truth-positive statement lines whose complete tr
 | Auto-match rate | 98.45% |
 | Precision | 99.98% |
 | Recall | 98.67% |
-| Throughput | 5663 lines/sec |
+| Throughput | 8746 lines/sec |
 
 ### False-positive pairs by matching rule
 
@@ -101,7 +111,7 @@ Auto-match rate is the share of truth-positive statement lines whose complete tr
 | Auto-match rate | 89.19% |
 | Precision | 99.92% |
 | Recall | 90.72% |
-| Throughput | 2570 lines/sec |
+| Throughput | 2486 lines/sec |
 
 ### False-positive pairs by matching rule
 

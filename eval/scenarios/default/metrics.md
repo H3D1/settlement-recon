@@ -14,7 +14,7 @@ Auto-match rate is the share of truth-positive statement lines whose complete tr
 | Auto-match rate | 98.45% |
 | Precision | 99.98% |
 | Recall | 98.67% |
-| Throughput | 5663 lines/sec |
+| Throughput | 8746 lines/sec |
 
 ### False-positive pairs by matching rule
 
