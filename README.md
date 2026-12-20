@@ -110,6 +110,7 @@ flowchart LR
 - Exception queue entries support reason/status/age filtering and pagination.
 - Manual resolutions create append-only MANUAL matches; write-off and rejection remain separate audited status changes.
 - The browser workbench uploads paired CSVs, starts reconciliation, filters the exception queue, and records manual-match or write-off actions through the API.
+- The workbench restores the latest persisted run after reload and clearly separates its live counts from the static synthetic benchmark results.
 
 ## Verification
 
@@ -185,6 +186,7 @@ a correctness regression gate, not the headline throughput benchmark.
 - `POST /imports`
 - `POST /reconciliations?bankImportId=&internalImportId=`
 - `GET /reconciliations/{id}`
+- `GET /reconciliations/latest`
 - `GET /exceptions`
 - `POST /exceptions/{id}/resolve`
 - `GET /matches/{id}`

@@ -20,6 +20,7 @@ const elements = {
     metricLines: document.getElementById("metric-lines"),
     metricMatches: document.getElementById("metric-matches"),
     metricExceptions: document.getElementById("metric-exceptions"),
+    metricWritten: document.getElementById("metric-written"),
     exceptionRows: document.getElementById("exception-rows"),
     filterReason: document.getElementById("filter-reason"),
     filterStatus: document.getElementById("filter-status"),
@@ -146,6 +147,16 @@ function renderRun(status) {
     elements.metricLines.textContent = formatNumber(status.statementLines);
     elements.metricMatches.textContent = formatNumber(status.matches);
     elements.metricExceptions.textContent = formatNumber(status.exceptions);
+    elements.metricWritten.textContent = formatNumber(status.written);
+}
+
+async function loadLatestRun() {
+    try {
+        const latest = await request("/reconciliations/latest");
+        if (latest) renderRun(latest);
+    } catch (error) {
+        showNotice(`Unable to load the latest reconciliation: ${error.message}`, "error");
+    }
 }
 
 async function startReconciliation() {
@@ -225,21 +236,28 @@ function renderExceptions(exceptions) {
     } else {
         for (const exception of exceptions) {
             const row = document.createElement("tr");
-            appendCell(row, `#${exception.id}`, "case-id");
+            const caseCell = appendCell(row, `#${exception.id}`, "case-id");
+            caseCell.dataset.label = "Case";
             const reasonCell = appendCell(row, readableReason(exception.reason));
+            reasonCell.dataset.label = "Reason";
             const reasonTag = document.createElement("span");
             reasonTag.className = `reason-tag reason-${String(exception.reason).toLowerCase()}`;
             reasonTag.textContent = reasonCell.textContent;
             reasonCell.replaceChildren(reasonTag);
-            appendCell(row, exception.statement_line_id);
-            appendCell(row, exception.internal_txn_id);
-            appendCell(row, exception.opened_at
+            const statementCell = appendCell(row, exception.statement_line_id);
+            statementCell.dataset.label = "Statement line";
+            const transactionCell = appendCell(row, exception.internal_txn_id);
+            transactionCell.dataset.label = "Internal transaction";
+            const openedCell = appendCell(row, exception.opened_at
                 ? new Date(exception.opened_at).toLocaleString()
                 : "-");
+            openedCell.dataset.label = "Opened";
             const statusCell = appendCell(row, exception.status);
+            statusCell.dataset.label = "Status";
             statusCell.classList.add("status-cell");
 
             const actionCell = document.createElement("td");
+            actionCell.dataset.label = "Action";
             const resolveButton = document.createElement("button");
             resolveButton.type = "button";
             resolveButton.className = "button button-small button-quiet";
@@ -387,4 +405,5 @@ elements.resolveAction.addEventListener("change", updateResolutionFields);
 document.getElementById("close-dialog").addEventListener("click", () => elements.resolveDialog.close());
 document.getElementById("cancel-resolution").addEventListener("click", () => elements.resolveDialog.close());
 
+loadLatestRun();
 loadExceptions();

@@ -3,19 +3,21 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#102a36">
+    <meta name="theme-color" content="#0A0F14">
     <title>Settlement Recon | Workbench</title>
-    <link rel="stylesheet" href="/styles.css">
-    <script defer src="/app.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css?v=3">
+    <script defer src="/app.js?v=3"></script>
 </head>
 <body>
 <header class="topbar">
-    <a class="brand" href="/" aria-label="Settlement Recon home">
-        <span class="brand-mark" aria-hidden="true">S</span>
-        <span>settlement<span class="brand-light">/recon</span></span>
-    </a>
+    <span class="environment">
+        <span class="environment-check" aria-hidden="true">✓</span>
+        Synthetic environment
+    </span>
     <div class="topbar-meta">
-        <span class="environment"><span class="environment-dot"></span>Synthetic environment</span>
         <a class="docs-link" href="/swagger-ui/index.html">API docs <span aria-hidden="true">&gt;</span></a>
     </div>
 </header>
@@ -48,6 +50,7 @@
                 <div><dt>Statement lines</dt><dd id="metric-lines">-</dd></div>
                 <div><dt>Matches</dt><dd id="metric-matches">-</dd></div>
                 <div><dt>Open exceptions</dt><dd id="metric-exceptions">-</dd></div>
+                <div><dt>Records written</dt><dd id="metric-written">-</dd></div>
             </dl>
         </article>
 
@@ -58,6 +61,23 @@
             <p>A visible exception needs human review. A wrong match can hide a real payment break.</p>
             <p class="principle-footnote">Synthetic data only | Not a production payment system</p>
         </aside>
+    </section>
+
+    <section class="card benchmark-card" aria-labelledby="benchmark-title">
+        <div class="benchmark-heading">
+            <div>
+                <p class="eyebrow">REFERENCE BENCHMARK</p>
+                <h2 id="benchmark-title">Default noise · 100k synthetic transactions</h2>
+            </div>
+            <span class="benchmark-meta">SEED 42 · POSTGRESQL 16 / TESTCONTAINERS</span>
+        </div>
+        <dl class="benchmark-grid">
+            <div><dt>Auto-match</dt><dd>98.45%</dd></div>
+            <div><dt>Precision</dt><dd>99.98%</dd></div>
+            <div><dt>Recall</dt><dd>98.67%</dd></div>
+            <div><dt>Throughput</dt><dd>8,746 <span>lines/sec</span></dd></div>
+        </dl>
+        <p class="benchmark-note">Reference benchmark, not this run's result. Default imports: 100k internal rows in 3.46s and 85,728 statement rows in 2.49s. High-noise results are below guide targets: 89.19% auto-match, 90.72% recall, 2,486 lines/sec. Default break-classification precision is weak for MISSING_INTERNAL (18.51%) and MISSING_IN_BANK (28.63%); see README.md for the full breakdown.</p>
     </section>
 
     <section class="card import-card" aria-labelledby="imports-title">

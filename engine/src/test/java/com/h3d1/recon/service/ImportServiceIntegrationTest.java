@@ -41,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.h3d1.recon.matching.ExactRule;
 
@@ -122,15 +123,21 @@ class ImportServiceIntegrationTest {
         mockMvc.perform(get("/index.html"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
-                        "Settlement reconciliation")));
+                        "Settlement reconciliation")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "REFERENCE BENCHMARK")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "metric-written")));
         mockMvc.perform(get("/app.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
-                        "startReconciliation")));
+                        "startReconciliation")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/reconciliations/latest")));
         mockMvc.perform(get("/styles.css"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
-                        ".overview-grid")));
+                        ".benchmark-grid")));
     }
 
     @Test
@@ -368,6 +375,10 @@ class ImportServiceIntegrationTest {
         assertThat(((Number) status.get("matches")).intValue()).isEqualTo(transactionCount);
         assertThat(((Number) status.get("exceptions")).intValue()).isZero();
         assertThat(((Number) status.get("written")).longValue()).isEqualTo(transactionCount);
+        mockMvc.perform(get("/reconciliations/latest"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobId").value(execution.getId()))
+                .andExpect(jsonPath("$.written").value(transactionCount));
     }
 
     @Test

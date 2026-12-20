@@ -7,10 +7,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobLauncher;
 import org.springframework.batch.core.explore.JobExplorer;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Map;
@@ -132,6 +134,19 @@ public class ReconController {
         status.put("exceptions", exceptions);
         status.put("written", writeCount);
         return status;
+    }
+
+    @GetMapping("/reconciliations/latest")
+    public ResponseEntity<Map<String,Object>> latest() {
+        var instances = jobExplorer.findJobInstancesByJobName(reconcileJob.getName(), 0, 1);
+        if (instances.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+        JobExecution execution = jobExplorer.getLastJobExecution(instances.get(0));
+        if (execution == null) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(status(execution.getId()));
     }
 
     @GetMapping("/exceptions")
